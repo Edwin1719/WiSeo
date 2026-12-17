@@ -1,7 +1,7 @@
 """
-Clientes MCP para Wigolo y OpenSEO.
+Cliente MCP para Wigolo (investigacion web gratuita).
 
-Cada cliente es un async context manager que:
+El cliente es un async context manager que:
   1. Conecta al servidor MCP
   2. Inicializa la sesion
   3. Expone metodos tipados para cada tool
@@ -17,7 +17,6 @@ from typing import AsyncIterator
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamablehttp_client
 
 from src.utils.config import config
 
@@ -101,98 +100,6 @@ class WigoloClient:
         params: dict = {"task": task}
         params.update(kwargs)
         result = await self._session.call_tool("agent", params)
-        return _parse_tool_result(result)
-
-
-# ============================================================
-# OpenSEO MCP Client (HTTP, self-hosted)
-# ============================================================
-
-@asynccontextmanager
-async def openseo_session() -> AsyncIterator[ClientSession]:
-    """Conecta a OpenSEO via HTTP (Docker self-hosted)."""
-    async with streamablehttp_client(config.openseo.mcp_url) as (read, write, _):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            logger.info("OpenSEO MCP conectado")
-            yield session
-
-
-class OpenSEOClient:
-    """Wrapper tipado sobre las tools MCP de OpenSEO."""
-
-    def __init__(self, session: ClientSession) -> None:
-        self._session = session
-
-    async def research_keywords(
-        self, keywords: list[str], *, location_code: int = 2840, **kwargs
-    ) -> dict:
-        """Investiga keywords: volumen, dificultad, CPC, SERP features."""
-        params: dict = {"keywords": keywords, "location_code": location_code}
-        params.update(kwargs)
-        result = await self._session.call_tool("research-keywords", params)
-        return _parse_tool_result(result)
-
-    async def get_domain_overview(self, domain: str, **kwargs) -> dict:
-        """Trafico estimado, top keywords, datos del dominio."""
-        params: dict = {"domain": domain}
-        params.update(kwargs)
-        result = await self._session.call_tool("get-domain-overview", params)
-        return _parse_tool_result(result)
-
-    async def get_domain_keyword_suggestions(
-        self, domain: str, **kwargs
-    ) -> dict:
-        """Sugerencias de keywords para un dominio."""
-        params: dict = {"domain": domain}
-        params.update(kwargs)
-        result = await self._session.call_tool("get-domain-keyword-suggestions", params)
-        return _parse_tool_result(result)
-
-    async def get_backlinks_overview(self, domain: str, **kwargs) -> dict:
-        """Resumen de perfil de backlinks."""
-        params: dict = {"target": domain}
-        params.update(kwargs)
-        result = await self._session.call_tool("get-backlinks-overview", params)
-        return _parse_tool_result(result)
-
-    async def get_backlinks_profile(self, domain: str, **kwargs) -> dict:
-        """Perfil detallado de backlinks."""
-        params: dict = {"target": domain}
-        params.update(kwargs)
-        result = await self._session.call_tool("get-backlinks-profile", params)
-        return _parse_tool_result(result)
-
-    async def get_serp_results(
-        self, keyword: str, *, location_code: int = 2840, **kwargs
-    ) -> dict:
-        """Resultados SERP para una keyword."""
-        params: dict = {"keyword": keyword, "location_code": location_code}
-        params.update(kwargs)
-        result = await self._session.call_tool("get-serp-results", params)
-        return _parse_tool_result(result)
-
-    async def get_rank_tracker(self, project_id: str, **kwargs) -> dict:
-        """Datos de rank tracking para un proyecto."""
-        params: dict = {"project_id": project_id}
-        params.update(kwargs)
-        result = await self._session.call_tool("get-rank-tracker", params)
-        return _parse_tool_result(result)
-
-    async def list_saved_keywords(self, project_id: str, **kwargs) -> dict:
-        """Keywords guardadas en un proyecto."""
-        params: dict = {"project_id": project_id}
-        params.update(kwargs)
-        result = await self._session.call_tool("list-saved-keywords", params)
-        return _parse_tool_result(result)
-
-    async def save_keywords(
-        self, project_id: str, keywords: list[dict], **kwargs
-    ) -> dict:
-        """Guarda keywords en un proyecto."""
-        params: dict = {"project_id": project_id, "keywords": keywords}
-        params.update(kwargs)
-        result = await self._session.call_tool("save-keywords", params)
         return _parse_tool_result(result)
 
 

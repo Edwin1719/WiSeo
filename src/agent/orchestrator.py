@@ -22,8 +22,13 @@ from xml.etree import ElementTree
 import httpx
 from openai import AsyncOpenAI
 
-from src.mcp.clients import OpenSEOClient, WigoloClient
+from src.mcp.clients import WigoloClient
+from src.mcp.treg import TregClient
 from src.utils.config import config
+from src.agent.geo import GeoAnalyzer
+from src.agent.local_tools import LOCAL_TOOLS, LocalToolset
+from src.agent.treg_tools import TREG_TOOLS, TregToolset
+from src.utils.store import Store
 
 logger = logging.getLogger(__name__)
 
@@ -139,173 +144,6 @@ WIGOLO_TOOLS: list[dict[str, Any]] = [
     },
 ]
 
-OPENSEO_TOOLS: list[dict[str, Any]] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_research_keywords",
-            "description": "Investiga keywords en DataForSEO: obtiene volumen de busqueda mensual, dificultad, CPC, competencia, y SERP features. Usa esto cuando necesites datos CUANTITATIVOS de keywords (volumen exacto, dificultad, CPC).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "keywords": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "Lista de keywords a investigar.",
-                    },
-                    "location_code": {
-                        "type": "integer",
-                        "description": "Codigo de ubicacion. 2840 = USA. Default: 2840.",
-                    },
-                },
-                "required": ["keywords"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_domain_overview",
-            "description": "Analiza un dominio: trafico organico estimado, top keywords, posicion promedio, trafico pagado. Usa esto para analizar competidores o diagnosticar un dominio propio.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "domain": {
-                        "type": "string",
-                        "description": "Dominio a analizar (ej. 'nike.com').",
-                    },
-                },
-                "required": ["domain"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_serp_results",
-            "description": "Obtiene los resultados actuales del SERP para una keyword: quien rankea, en que posicion, con que titulo/descripcion, y que SERP features aparecen.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "keyword": {"type": "string", "description": "Keyword a consultar."},
-                    "location_code": {
-                        "type": "integer",
-                        "description": "Codigo de ubicacion. Default: 2840 (USA).",
-                    },
-                },
-                "required": ["keyword"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_backlinks_overview",
-            "description": "Resumen del perfil de backlinks de un dominio: total de backlinks, dominios de referencia, anchor texts mas comunes, y distribucion por tipo.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "domain": {
-                        "type": "string",
-                        "description": "Dominio a analizar backlinks.",
-                    },
-                },
-                "required": ["domain"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_domain_keyword_suggestions",
-            "description": "Sugiere keywords relacionadas a un dominio. Util para descubrir nuevos topicos y oportunidades de contenido basadas en el perfil de keywords de un competidor.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "domain": {
-                        "type": "string",
-                        "description": "Dominio para obtener sugerencias de keywords (ej. 'nike.com').",
-                    },
-                },
-                "required": ["domain"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_backlinks_profile",
-            "description": "Perfil detallado de backlinks de un dominio: paginas de referencia, anchor texts, tipos de enlace, distribucion por autoridad. Mas profundo que el resumen basico.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "domain": {
-                        "type": "string",
-                        "description": "Dominio a analizar perfil detallado de backlinks.",
-                    },
-                },
-                "required": ["domain"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_rank_tracker",
-            "description": "Obtiene el historico de posiciones de keywords en un proyecto de rank tracking. Util para monitorear la evolucion del ranking de keywords a lo largo del tiempo.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "project_id": {
-                        "type": "string",
-                        "description": "ID del proyecto de rank tracking en DataForSEO.",
-                    },
-                },
-                "required": ["project_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_list_saved_keywords",
-            "description": "Lista las keywords guardadas en un proyecto de DataForSEO. Util para revisar keywords previamente investigadas y su estado.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "project_id": {
-                        "type": "string",
-                        "description": "ID del proyecto en DataForSEO.",
-                    },
-                },
-                "required": ["project_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "openseo_save_keywords",
-            "description": "Guarda keywords en un proyecto de DataForSEO para seguimiento y rank tracking futuro.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "project_id": {
-                        "type": "string",
-                        "description": "ID del proyecto en DataForSEO.",
-                    },
-                    "keywords": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "Lista de keywords a guardar.",
-                    },
-                },
-                "required": ["project_id", "keywords"],
-            },
-        },
-    },
-]
-
 PAGESPEED_TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
@@ -331,7 +169,8 @@ PAGESPEED_TOOLS: list[dict[str, Any]] = [
     },
 ]
 
-ALL_TOOLS: list[dict[str, Any]] = WIGOLO_TOOLS + OPENSEO_TOOLS + PAGESPEED_TOOLS + [
+ALL_TOOLS: list[dict[str, Any]] = (
+    WIGOLO_TOOLS + TREG_TOOLS + LOCAL_TOOLS + PAGESPEED_TOOLS + [
     {
         "type": "function",
         "function": {
@@ -439,6 +278,7 @@ ALL_TOOLS: list[dict[str, Any]] = WIGOLO_TOOLS + OPENSEO_TOOLS + PAGESPEED_TOOLS
         },
     },
 ]
+)
 
 
 # ============================================================
@@ -452,14 +292,22 @@ class ToolResult:
     role: str = "tool"
     tool_call_id: str = ""
     content: str = ""
+    cost_usd: float = 0.0
 
 
 class ToolExecutor:
     """Ejecuta tools MCP y devuelve resultados formateados para el LLM."""
 
-    def __init__(self, wigolo: WigoloClient, openseo: OpenSEOClient) -> None:
+    def __init__(
+        self,
+        wigolo: WigoloClient,
+        treg: TregClient | None = None,
+        store: Store | None = None,
+    ) -> None:
         self._wigolo = wigolo
-        self._openseo = openseo
+        self._treg = TregToolset(treg, config.treg.max_cost_usd)
+        self._local = LocalToolset(self._treg, store=store)
+        self._geo = GeoAnalyzer(self._wigolo)
         self._handlers: dict[str, Any] = {
             "wigolo_search": self._wigolo.search,
             "wigolo_fetch": self._wigolo.fetch,
@@ -467,15 +315,20 @@ class ToolExecutor:
             "wigolo_crawl": self._wigolo.crawl,
             "wigolo_research": self._wigolo.research,
             "wigolo_find_similar": self._wigolo.find_similar,
-            "openseo_research_keywords": self._openseo.research_keywords,
-            "openseo_domain_overview": self._openseo.get_domain_overview,
-            "openseo_serp_results": self._openseo.get_serp_results,
-            "openseo_backlinks_overview": self._openseo.get_backlinks_overview,
-            "openseo_domain_keyword_suggestions": self._openseo.get_domain_keyword_suggestions,
-            "openseo_backlinks_profile": self._openseo.get_backlinks_profile,
-            "openseo_rank_tracker": self._openseo.get_rank_tracker,
-            "openseo_list_saved_keywords": self._openseo.list_saved_keywords,
-            "openseo_save_keywords": self._openseo.save_keywords,
+            "treg_keywords": self._treg.keywords,
+            "treg_keyword_ideas": self._treg.keyword_ideas,
+            "treg_domain_overview": self._treg.domain_overview,
+            "treg_serp": self._treg.serp,
+            "treg_backlinks_summary": self._treg.backlinks_summary,
+            "treg_backlinks_profile": self._treg.backlinks_profile,
+            "treg_ai_citations": self._treg.ai_citations,
+            "treg_ai_overview": self._treg.ai_overview,
+            "treg_share_of_voice": self._treg.share_of_voice,
+            "treg_local_pack": self._treg.local_pack,
+            "seo_track_keywords": self._local.track_keywords,
+            "seo_rank_history": self._local.rank_history,
+            "seo_onpage_audit": self._local.onpage_audit,
+            "seo_local_audit": self._local.local_audit,
             "pagespeed_analyze": self._pagespeed_analyze,
             "seo_validate_sitemaps": self._validate_sitemaps,
             "seo_ai_overview": self._check_ai_overview,
@@ -484,6 +337,10 @@ class ToolExecutor:
             "geo_content_audit": self._audit_geo_content,
             "geo_share_of_voice": self._check_geo_share_of_voice,
         }
+
+    def start_query(self) -> None:
+        """Reinicia el presupuesto treg al iniciar una consulta del usuario."""
+        self._treg.start_query()
 
     async def _pagespeed_analyze(self, url: str, strategy: str = "mobile") -> dict:
         """Llama a Google PageSpeed Insights API y devuelve metricas estructuradas."""
@@ -537,6 +394,7 @@ class ToolExecutor:
             try:
                 resp = await client.get(f"{root}/robots.txt")
                 if resp.status_code == 200:
+                    result["robots_raw"] = resp.text
                     lines = resp.text.splitlines()
                     for line in lines:
                         line = line.strip()
@@ -634,209 +492,95 @@ class ToolExecutor:
 
     async def _validate_llms_txt(self, url: str) -> dict:
         """Valida llms.txt de un sitio web para AI crawlers (llmstxt.org)."""
-        parsed = urlparse(url)
-        root = f"{parsed.scheme}://{parsed.netloc}"
-        result = {"url": root, "exists": False, "sections": [], "issues": []}
-
-        async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
-            try:
-                resp = await client.get(f"{root}/llms.txt")
-            except Exception as exc:
-                result["issues"].append({"type": "error", "msg": f"Error al obtener llms.txt: {exc}"})
-                return result
-
-            if resp.status_code == 404:
-                result["issues"].append({
-                    "type": "warning",
-                    "msg": "llms.txt no encontrado (HTTP 404). Los crawlers de IA no tienen guia de indexacion.",
-                })
-                return result
-
-            if resp.status_code != 200:
-                result["issues"].append({
-                    "type": "error",
-                    "msg": f"llms.txt respondio HTTP {resp.status_code}",
-                })
-                return result
-
-            result["exists"] = True
-            content = resp.text
-
-            sections = re.findall(r"^##\s+(.+)$", content, re.MULTILINE)
-            urls = re.findall(r"^\s*-\s*\[([^\]]+)\]\(([^)]+)\)", content, re.MULTILINE)
-
-            result["sections"] = sections
-            result["urls_found"] = len(urls)
-
-            if not sections:
-                result["issues"].append({
-                    "type": "warning",
-                    "msg": "Sin secciones (##). Agrega secciones como '## Docs' o '## API'.",
-                })
-            if not urls:
-                result["issues"].append({
-                    "type": "warning",
-                    "msg": "Sin enlaces Markdown. Agrega: - [Titulo](url).",
-                })
-
-            # Sugerencias: secciones comunes que podrian faltar
-            has = lambda kw: any(kw in s.lower() for s in sections)
-            for label, kw in [("Docs", "doc"), ("Blog", "blog"), ("API", "api"), ("FAQ", "faq")]:
-                if not has(kw):
-                    result["issues"].append({
-                        "type": "suggestion",
-                        "msg": f"Considera agregar seccion '## {label}'.",
-                    })
-
-        return result
+        return await self._geo.validate_llms_txt(url)
 
     async def _check_geo_citations(self, brand: str, keywords: list[str] | None = None) -> dict:
         """Detecta si una marca es citada en 6 plataformas de IA."""
-        suffix = f" {keywords[0]}" if keywords else ""
-
-        platforms: dict[str, str] = {
-            "google_ai_overview":  f'"{brand}" ai overview{suffix}',
-            "chatgpt_search":      f'"{brand}" chatgpt{suffix}',
-            "perplexity":          f'"{brand}" perplexity{suffix}',
-            "gemini":              f'"{brand}" gemini ai{suffix}',
-            "copilot_bing":        f'"{brand}" copilot microsoft{suffix}',
-            "deepseek":            f'"{brand}" deepseek{suffix}',
-        }
-
-        results: dict[str, dict[str, bool]] = {}
-        for name, query in platforms.items():
-            try:
-                search = await self._wigolo.search(query, max_results=5)
-                results[name] = {"cited": brand.lower() in str(search).lower()}
-            except Exception:
-                results[name] = {"cited": False}
-
-        cited = sum(1 for r in results.values() if r["cited"])
-        return {
-            "brand": brand,
-            "platforms": results,
-            "citation_score": round(cited / len(platforms) * 100),
-            "platforms_cited": cited,
-            "platforms_total": len(platforms),
-        }
+        return await self._geo.check_citations(brand, keywords)
 
     async def _audit_geo_content(self, url: str) -> dict:
         """Audita una URL contra 5 senales GEO esenciales. Score 0-100."""
-        try:
-            md = str(await self._wigolo.fetch(url, format="markdown"))
-        except Exception:
-            md = ""
-        try:
-            ex = str(await self._wigolo.extract(url))
-        except Exception:
-            ex = ""
-
-        words = len(re.findall(r"\b\w+\b", md))
-        headings = re.findall(r"^(#{1,6})\s+(.+)$", md, re.MULTILINE)
-        h1s = [h for lvl, h in headings if lvl == "#"]
-        links = re.findall(r"\[([^\]]+)\]\(([^)]+)\)", md)
-        stats = re.findall(r"\b\d+[.,]?\d*\s*%|\b\d+\.\d+\b", md)
-        has_schema = "ld+json" in ex.lower() or "schema.org" in ex.lower()
-        has_dates = bool(re.findall(r"\b(20[12]\d)\b", md))
-
-        authoritative = sum(
-            1 for _, u in links
-            if any(d in u for d in (".edu", ".gov", "wikipedia.org", "doi.org", "arxiv.org", "scholar.google"))
-        )
-
-        signals = {
-            "structured_data":  25 if has_schema else 0,
-            "stats_and_sources": 25 if len(stats) >= 2 and authoritative >= 1
-                                   else 15 if len(stats) >= 1 or authoritative >= 1
-                                   else 0,
-            "heading_structure": 20 if len(h1s) == 1 and len(headings) >= 3
-                                   else 10 if h1s and headings
-                                   else 0,
-            "freshness":         15 if has_dates else 0,
-            "depth":             15 if words >= 1500 else 8 if words >= 500 else 0,
-        }
-        score = sum(signals.values())
-
-        recs = []
-        if not has_schema:
-            recs.append("Agrega JSON-LD structured data (schema.org/Article o Organization)")
-        if signals["stats_and_sources"] < 25:
-            recs.append("Incluye estadisticas con fuentes autoritativas (.edu, .gov, estudios)")
-        if signals["heading_structure"] < 20:
-            recs.append("Usa un H1 unico y jerarquia H2-H3 clara")
-        if not has_dates:
-            recs.append("Agrega fecha de publicacion o 'Actualizado el...'")
-        if words < 500:
-            recs.append(f"Contenido muy corto ({words} palabras). Minimo 500, ideal 1500+")
-
-        return {
-            "url": url, "geo_score": score, "signals": signals,
-            "details": {"words": words, "h1_count": len(h1s), "headings_total": len(headings),
-                        "stats_found": len(stats), "authoritative_sources": authoritative},
-            "recommendations": recs,
-        }
+        return await self._geo.audit_content(url)
 
     async def _check_geo_share_of_voice(
         self, brand: str, competitors: list[str], keywords: list[str] | None = None
     ) -> dict:
         """Share of Voice: visibilidad de marca vs competidores en 6 plataformas de IA."""
-        suffix = f" {keywords[0]}" if keywords else ""
-        all_brands = [brand] + competitors
-
-        platforms: dict[str, str] = {
-            "google_ai_overview": '"{brand}" ai overview{suffix}',
-            "chatgpt_search":     '"{brand}" chatgpt{suffix}',
-            "perplexity":         '"{brand}" perplexity{suffix}',
-            "gemini":             '"{brand}" gemini ai{suffix}',
-            "copilot_bing":       '"{brand}" copilot microsoft{suffix}',
-            "deepseek":           '"{brand}" deepseek{suffix}',
-        }
-
-        results: dict[str, dict] = {}
-        for b in all_brands:
-            brand_results: dict[str, bool] = {}
-            for name, query_tpl in platforms.items():
-                query = query_tpl.format(brand=b, suffix=suffix)
-                try:
-                    search = await self._wigolo.search(query, max_results=5)
-                    brand_results[name] = b.lower() in str(search).lower()
-                except Exception:
-                    brand_results[name] = False
-
-            cited = sum(1 for v in brand_results.values() if v)
-            results[b] = {
-                "citation_score": round(cited / len(platforms) * 100),
-                "platforms_cited": cited,
-                "platforms_total": len(platforms),
-                "platforms": {p: {"cited": v} for p, v in brand_results.items()},
-            }
-
-        ranked = sorted(results.items(), key=lambda x: x[1]["citation_score"], reverse=True)
-        return {
-            "brand": brand,
-            "keywords": keywords,
-            "share_of_voice": {b: r["citation_score"] for b, r in results.items()},
-            "leader": ranked[0][0],
-            "details": {b: f"{r['citation_score']}% ({r['platforms_cited']}/{r['platforms_total']})"
-                        for b, r in results.items()},
-        }
+        return await self._geo.check_share_of_voice(brand, competitors, keywords)
 
     async def execute(
         self, tool_name: str, arguments: str, tool_call_id: str
     ) -> ToolResult:
         """Ejecuta una tool y devuelve el resultado formateado."""
         handler = self._handlers.get(tool_name)
+        cost_usd = 0.0
         if handler is None:
             content = json.dumps({"error": f"Tool desconocida: {tool_name}"})
         else:
             try:
+                spent_before = self._treg.spent
                 args = json.loads(arguments) if isinstance(arguments, str) else arguments
                 result = await handler(**args)
                 content = json.dumps(result, ensure_ascii=False, default=str)
+                cost_usd = round(self._treg.spent - spent_before, 6)
             except Exception as exc:
                 content = json.dumps({"error": str(exc)})
 
-        return ToolResult(tool_call_id=tool_call_id, content=content)
+        return ToolResult(
+            tool_call_id=tool_call_id, content=content, cost_usd=cost_usd
+        )
+
+
+def _parse_report_result(name: str, content: str) -> Any:
+    """Guarda el resultado JSON de tools reportables para el export estructurado."""
+    from src.ui.report_builder import parse_tool_result_for_log
+
+    return parse_tool_result_for_log(name, content)
+
+
+def _extract_result_sources(content: str, limit: int = 10) -> list[str]:
+    """Extrae URLs de fuentes desde el JSON de resultado de una tool."""
+    sources: list[str] = []
+
+    def _walk(node: Any) -> None:
+        if len(sources) >= limit:
+            return
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if len(sources) >= limit:
+                    return
+                if key in ("sources", "urls") and isinstance(value, list):
+                    for item in value:
+                        if (
+                            isinstance(item, str)
+                            and item.startswith("http")
+                            and item not in sources
+                        ):
+                            sources.append(item)
+                        elif isinstance(item, dict):
+                            url = item.get("url") or item.get("link")
+                            if (
+                                isinstance(url, str)
+                                and url.startswith("http")
+                                and url not in sources
+                            ):
+                                sources.append(url)
+                        if len(sources) >= limit:
+                            return
+                elif key in ("url", "link", "website") and isinstance(value, str):
+                    if value.startswith("http") and value not in sources:
+                        sources.append(value)
+                elif isinstance(value, (dict, list)):
+                    _walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    try:
+        _walk(json.loads(content))
+    except Exception:
+        return []
+    return sources[:limit]
 
 
 # ============================================================
@@ -851,10 +595,15 @@ SYSTEM_PROMPT = """Eres un agente SEO profesional. Tu trabajo es ayudar con inve
 - Investigar tendencias y temas
 - Buscar oportunidades de link building
 
-**OpenSEO** (datos estructurados via DataForSEO): volumen de keywords, dificultad, CPC, backlinks, trafico de dominios. Usalo para:
-- Datos cuantitativos de keywords (volumen exacto, dificultad, CPC)
-- Analisis de trafico de competidores
-- Perfiles de backlinks
+**treg** (datos SEO medidos, costo por llamada): volumen de keywords, ideas, trafico de dominio, SERP, backlinks y visibilidad real en motores de IA. Usalo SOLO para datos que Wigolo no puede medir:
+- Volumen/dificultad/CPC de keywords
+- Trafico y keywords de competidores
+- SERP medido y perfiles de backlinks
+- GEO MEDIDO: citas reales en ChatGPT/Gemini/Copilot/Perplexity/Google AI Overviews (`treg_ai_citations`), AI Overview real (`treg_ai_overview`) y Share of Voice medido (`treg_share_of_voice`). Las tools `geo_*` con Wigolo siguen siendo la opcion gratuita estimada: no las sustituyas, usa treg cuando el usuario pida medicion real o cite fuentes.
+
+**Persistencia local (SQLite)**: `seo_track_keywords` registra keywords y guarda posiciones del dominio via treg; `seo_rank_history` muestra la evolucion sin costo; `seo_onpage_audit` hace la auditoria on-page real (52 checks, hreflang, JSON-LD) y guarda snapshot comparando drift contra la auditoria previa.
+
+**SEO local**: `treg_local_pack` devuelve el ranking del local pack de Google; `seo_local_audit` combina local pack + ficha de Google Maps + resenas recientes + consistencia NAP (nombre, telefono, direccion) contra la web. Para Colombia usa country='co' y language='es'. Costo aprox. $0.003.
 
 **PageSpeed Insights** (gratis, sin limite practico): analisis de velocidad web y Core Web Vitals. Usalo para:
 - Diagnosticar rendimiento de cualquier sitio web
@@ -862,13 +611,20 @@ SYSTEM_PROMPT = """Eres un agente SEO profesional. Tu trabajo es ayudar con inve
 - Recomendaciones de mejora de velocidad
 
 Reglas:
-1. Para datos CUANTITATIVOS de keywords (volumen, CPC, dificultad) → usa OpenSEO.
-2. Para analisis CUALITATIVO (contenido, estructura, SERPs) → usa Wigolo.
+1. Para datos CUANTITATIVOS (volumen, CPC, dificultad, trafico, backlinks, SERP) → usa treg. Cada llamada cuesta: no repitas consultas.
+2. Para analisis CUALITATIVO y lectura de web (contenido, estructura, busqueda, crawl, research) → usa SIEMPRE Wigolo (gratis).
 3. Para diagnosticar VELOCIDAD y RENDIMIENTO web → usa PageSpeed Insights.
 4. Cuando el usuario pida un analisis completo, combina todas las fuentes disponibles.
-5. Se concreto, cita fuentes, da numeros cuando los tengas.
-6. Responde en español a menos que el usuario pregunte en otro idioma.
-7. Si una tool falla, explica que paso y ofrece alternativas."""
+5. Si treg responde error de presupuesto o no esta disponible, continua con Wigolo y dilo.
+6. Se concreto, cita fuentes, da numeros cuando los tengas.
+7. Responde en español a menos que el usuario pregunte en otro idioma.
+8. Si una tool falla, explica que paso y ofrece alternativas.
+9. Usa SOLO la URL/dominio que el usuario indique en su ULTIMO mensaje. No reutilices URLs de mensajes anteriores salvo que lo pida explicitamente.
+10. Si el usuario da una URL que devuelve error, reportalo como hallazgo, localiza el dominio operativo si aplica, pero deja claro cual pidio y cual mediste.
+11. En auditorias completas incluye siempre: (a) Resumen ejecutivo con hallazgos clave, (b) evidencia y limitaciones de medicion, (c) plan priorizado P0/P1/P2 con accion, impacto, esfuerzo, responsable sugerido, KPI de cierre y como verificar, (d) correcciones listas para aplicar (snippets/config/JSON-LD) cuando aplique.
+12. Snippets seguros: en JSON-LD, JSON, robots.txt o XML NUNCA inventes URLs, telefonos, direcciones, horarios, coordenadas, precios, logos, redes sociales, IDs ni politicas. Si un dato no fue medido por una tool, usa un placeholder explicito {{campo}} en vez de un valor inventado. Coloca cada snippet en un bloque de codigo cercado (```json, ```html, ```robots, ```xml) para su validacion automatica.
+13. Antes de proponer un snippet verifica: URLs no bloqueadas por Disallow de robots.txt; no duplicar grupos User-agent; no incluir SearchAction si la URL de busqueda esta bloqueada; no mezclar lastmod vacio ni priority uniforme en sitemaps.
+14. No inventes cifras de costo: el sistema adjunta el costo treg real y el detalle por herramienta al informe."""
 
 
 @dataclass
@@ -879,19 +635,19 @@ class AgentConfig:
 
 
 class SEOAgent:
-    """Agente SEO que orquesta DeepSeek + Wigolo + OpenSEO."""
+    """Agente SEO que orquesta DeepSeek + Wigolo + treg."""
 
     def __init__(
         self,
         wigolo_client: WigoloClient,
-        openseo_client: OpenSEOClient,
+        treg_client: TregClient | None = None,
         agent_config: AgentConfig | None = None,
     ) -> None:
         self._llm = AsyncOpenAI(
             api_key=config.llm.api_key,
             base_url=config.llm.base_url,
         )
-        self._executor = ToolExecutor(wigolo_client, openseo_client)
+        self._executor = ToolExecutor(wigolo_client, treg_client)
         self._cfg = agent_config or AgentConfig()
         self._messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT}
@@ -919,6 +675,7 @@ class SEOAgent:
 
     async def run_streaming(self, user_message: str) -> AsyncIterator[str]:
         """Ejecuta el agente con streaming de tokens."""
+        self._executor.start_query()
         self.add_message("user", user_message)
 
         full_response = ""
@@ -931,6 +688,7 @@ class SEOAgent:
     async def _call_llm_streaming(self) -> AsyncIterator[str]:
         """Llama al LLM con streaming, manejando tool calls."""
         messages = list(self._messages)
+        continuations = 0
 
         while True:
             stream = await self._llm.chat.completions.create(
@@ -945,8 +703,13 @@ class SEOAgent:
             # Acumula tool calls del stream
             tool_calls_acc: dict[int, dict[str, Any]] = {}
             content_acc = ""
+            finish_reason: str | None = None
 
             async for chunk in stream:
+                if chunk.choices:
+                    finish_reason = (
+                        chunk.choices[0].finish_reason or finish_reason
+                    )
                 delta = chunk.choices[0].delta if chunk.choices else None
                 if delta is None:
                     continue
@@ -996,11 +759,17 @@ class SEOAgent:
                         tc["function"]["arguments"],
                         tc["id"],
                     )
-                    # Registrar tool call para el dashboard
+                    # Registrar tool call para el dashboard y el informe
+                    tool_name = tc["function"]["name"]
                     self._tool_calls_log.append({
-                        "name": tc["function"]["name"],
+                        "name": tool_name,
                         "arguments": tc["function"]["arguments"],
                         "ts": len(self._tool_calls_log),
+                        "cost_usd": tool_result.cost_usd,
+                        "sources": _extract_result_sources(tool_result.content),
+                        "result": _parse_report_result(
+                            tool_name, tool_result.content
+                        ),
                     })
                     messages.append({
                         "role": "tool",
@@ -1009,6 +778,20 @@ class SEOAgent:
                     })
 
                 # Continua el loop para la respuesta final
+                continue
+
+            # Si la respuesta se corto por limite de tokens, pedir continuacion
+            if finish_reason == "length" and content_acc and continuations < 2:
+                continuations += 1
+                messages.append({"role": "assistant", "content": content_acc})
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "Tu respuesta anterior se corto por limite de longitud. "
+                        "Continua exactamente desde donde quedaste, sin repetir "
+                        "nada ni agregar preambulo."
+                    ),
+                })
                 continue
 
             # Respuesta final

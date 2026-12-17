@@ -4,6 +4,8 @@
 
 **Agente virtual de SEO + GEO inteligente** — consulta en lenguaje natural y obtén análisis profesionales de cualquier sitio web: estructura on-page, velocidad, Core Web Vitals, sitemaps, visibilidad en motores de IA, competidores y más. Sin depender de Semrush, Ahrefs ni suscripciones costosas.
 
+**Versión actual:** v0.10 · **27 tools** (Wigolo + treg + PageSpeed + geo/seo locales) · **108 tests**
+
 ---
 
 ## 🧠 El problema que resuelve
@@ -14,14 +16,14 @@ El SEO profesional tradicional requiere:
 - **Trabajo manual** para cruzar información de velocidad, contenido, backlinks y sitemaps
 - **Costos elevados** que empiezan en $100+/mes
 
-**SEO Agent unifica todo en una sola conversacion**, con costos de ~$0.27 por cada 1M de tokens de DeepSeek (centavos por analisis completo). **Ahora con GEO** — analiza si tu marca es citada por ChatGPT, Perplexity, Gemini, Google AI Overviews, Copilot y DeepSeek.
+**Wiseo unifica todo en una sola conversación**, con costos de ~$0.27 por cada 1M de tokens de DeepSeek (centavos por análisis completo). **Ahora con SEO + GEO + AEO** — analiza si tu marca es citada por ChatGPT, Perplexity, Gemini, Google AI Overviews, Copilot y DeepSeek, y entrega un informe accionable con evidencia, costo y cuantificación económica.
 
 ---
 
 ## ⚙️ Cómo lo resuelve
 
 ```
-  Tu pregunta  →  DeepSeek V4  →  ¿Herramienta necesaria?  →  Wigolo / PageSpeed / OpenSEO
+  Tu pregunta  →  DeepSeek V4  →  ¿Herramienta necesaria?  →  Wigolo / PageSpeed / treg
        ↑                         │                                   │
        └─────────────────────────┴────── respuesta final ◀───────────┘
 ```
@@ -33,7 +35,7 @@ DeepSeek V4 (Flash o Pro) orquesta la conversación, decide qué herramientas ne
 | **🧠 DeepSeek V4 Flash/Pro** | Orquestador — razona, decide, sintetiza | ~$0.27/M tokens |
 | **🔍 Wigolo MCP** | Búsqueda web, extracción de contenido, crawl de sitios, research | **$0** (ilimitado) |
 | **🚦 Google PageSpeed Insights** | Velocidad, Core Web Vitals, diagnóstico de rendimiento | **$0** (25k/día) |
-| **📊 OpenSEO + DataForSEO** *(opcional)* | Keywords, backlinks, SERPs, rank tracking | ~$0.02-0.05/consulta |
+| **📊 treg MCP** *(opcional)* | Keywords, backlinks, SERPs, tráfico, citas GEO, SEO local y auditoría on-page (medidos) | prepago ~$0.0002–0.02/llamada, con tope por consulta |
 
 ---
 
@@ -67,22 +69,48 @@ DeepSeek V4 (Flash o Pro) orquesta la conversación, decide qué herramientas ne
 - **Detector de citas en IA**: verifica si tu marca es citada en 6 plataformas (Google AI Overviews, ChatGPT Search, Perplexity, Gemini, Copilot, DeepSeek)
 - **Auditoria de contenido GEO**: score 0-100 con 5 senales (structured data, estadisticas, headings, frescura, profundidad)
 - **Share of Voice**: ranking competitivo de visibilidad en IA vs competidores
-- **Sin APIs de pago**: todo funciona con Wigolo + DeepSeek, $0 adicional
+- **Sin costo adicional**: funciona con Wigolo + DeepSeek; los datos medidos de treg son opcionales
 
 ### 📊 Dashboard de KPIs
 - Keywords investigadas, dominios analizados, SERPs consultados
 - Tools ejecutadas y análisis PageSpeed realizados
 - Se actualiza automáticamente con cada consulta
 
-### 📈 OpenSEO *(requiere DataForSEO)*
-- Volumen de búsqueda exacto, dificultad y CPC
-- Perfil de backlinks y dominios de referencia
-- Resultados SERP en vivo
-- Rank tracking histórico
+### 📈 Datos SEO medidos con treg *(opcional, pay-per-call)*
+- Volumen de búsqueda, dificultad y CPC (`treg_keywords`, `treg_keyword_ideas`)
+- Tráfico y keywords de competidores (`treg_domain_overview`)
+- Resultados SERP en vivo (`treg_serp`)
+- Perfil y dominios de backlinks (`treg_backlinks_summary`, `treg_backlinks_profile`)
+- **GEO medido** (opcional): citas reales en 5 motores de IA (`treg_ai_citations`), AI Overview real de Google (`treg_ai_overview`) y Share of Voice medido (`treg_share_of_voice`). Las tools `geo_*` con Wigolo siguen intactas como estimación gratuita
+- **Calidad de medición GEO**: si un motor falla o devuelve respuesta vacía se reporta en `platforms_failed` y se excluye del denominador; Citation Score y SoV se calculan solo sobre `platforms_measured` (AI Overview `not_served` sí cuenta como medición válida)
+- Sin Docker ni API keys propias: solo conexión MCP a treg y saldo prepago
+- Presupuesto máximo por consulta (`TREG_MAX_COST_USD`, default $0.05); si se agota o treg no está disponible, el agente sigue funcionando solo con Wigolo. En las tools GEO (`treg_ai_citations`, `treg_share_of_voice`), si el presupuesto no cubre los 5 motores se miden los que quepan y los omitidos se reportan en `platforms_skipped` (`partial: true`), en vez de bloquear toda la medición
+
+### 🗄️ Persistencia local y monitoreo (SQLite)
+- `seo_track_keywords`: registra keywords y guarda la posición del dominio en el SERP actual (vía treg) para hasta 10 keywords
+- `seo_rank_history`: evolución de posiciones por keyword y delta primera→última (gratis, sin APIs)
+- `seo_onpage_audit`: auditoría on-page real (**score 0-100 + 52 checks** vía DataForSEO/treg), extracción de `hreflang` y JSON-LD del HTML, snapshot guardado y **drift** contra la auditoría previa
+- Base de datos en `data/wiseo.db` (configurable con `WISEO_DB_PATH`); se crea sola y está en `.gitignore`
+
+### 📍 SEO local *(treg)*
+- `treg_local_pack`: ranking en el local pack de Google para una keyword local (posición, rating, reseñas, teléfono, dirección)
+- `seo_local_audit`: combina local pack + ficha de Google Maps (place_id, rating, total de reseñas) + últimas 5 reseñas analizadas (promedio, positivas/negativas, respuestas del dueño) + **consistencia NAP** (nombre, teléfono, dirección) contra el sitio web
+- Costo treg aprox. $0.003 por auditoría local
+
+### 🧾 Informe estructurado
+- Exportación a **Excel** estructurado: `Resumen ejecutivo`, `Impacto económico`, `GEO`, `Benchmark`, `SERP`, `Rendimiento`, `On-page`, `Keywords`, `Tracking`, `Local`, `Plan de acción`, `Snippets`, `Costos`, `Analisis SEO` (informe completo línea por línea), `Metodologia`, `Fuentes` y `URLs fuente`
+- **Resumen ejecutivo y benchmark**: métricas clave, hallazgos, matriz competitiva por marca (SoV, menciones IA, AI Overview, mejor posición SERP, PageSpeed, on-page, JSON-LD, local pack) y plan P0/P1/P2 extraído del informe
+- **Validación automática de snippets**: `Snippets` (hoja/chat/Informe/PDF) valida JSON-LD, robots.txt y XML, contrasta URLs contra `robots.txt` medido y marca campos sensibles sin respaldo para exigir placeholders `{{campo}}`. El log conserva `robots_raw`, por lo que detecta `SearchAction` bloqueados por `Disallow`
+- **Costo treg visible**: sección `Costo treg y uso de herramientas` en el informe, hoja `Costos` y total por consulta en el chat
+- Exportación a **PDF** con **Resumen ejecutivo** (métricas y hallazgos clave), **Cuantificación económica** (oportunidad mensual/anual estimada), informe completo y sección final de **Metodología y fuentes**, costo total en USD y herramientas ejecutadas
+- **Datos del negocio** opcionales en la sidebar del Chat (sesiones orgánicas/mes, conversión %, ticket): alimentan la estimación económica con supuestos conservadores visibles y tope de uplift 25%; el bloque también se muestra directamente en el chat
+- La página **Informe** muestra tools ejecutadas, costo treg y el detalle de metodología/fuentes de la última consulta
+- **Control de calidad**: `seo_track_keywords` marca advertencia cuando las posiciones SERP llegan con offset (ausencia provisional, no concluyente)
+- **Exportación robusta**: `hreflang` se serializa desde diccionarios (`{"hreflang": ..., "href": ...}`) a texto legible en Excel/PDF (`es-co -> URL`) sin romper la exportación
 
 ### 🧪 Suite de Tests
-- **52 tests** — pytest + pytest-asyncio
-- Cobertura del nucleo: config, parsing MCP, dispatch de tools, deteccion AI Overview, validacion sitemaps, estado del agente, GEO (llms.txt, citation check, content audit, share of voice)
+- **108 tests** — pytest + pytest-asyncio
+- Cobertura del nucleo: config, parsing MCP, dispatch de tools, deteccion AI Overview, validacion sitemaps (robots crudo incluido), estado del agente, GEO (llms.txt, citation check, content audit, share of voice, presupuesto parcial), capa treg (cliente, tope, degradacion, GEO medido), persistencia local (SQLite store, rank tracking, auditoria on-page con hreflang/JSON-LD y drift), SEO local (local pack, Maps, reseñas, NAP), informe estructurado (metadatos, Excel, PDF, hreflang en diccionarios) y modelo de impacto económico
 - Mocks de servidores MCP y HTTP externos — 0 dependencias de red en los tests
 - Ejecucion: `python -m pytest tests/ -v`
 
@@ -95,7 +123,7 @@ DeepSeek V4 (Flash o Pro) orquesta la conversación, decide qué herramientas ne
 | **Frontend** | Streamlit 1.60+ |
 | **Orquestador** | DeepSeek V4 Flash/Pro (API compatible OpenAI) |
 | **Web Intelligence** | Wigolo v0.2+ (MCP via `npx`) |
-| **SEO Data** | OpenSEO v0.0.11 (Docker self-hosted) + DataForSEO API |
+| **SEO Data** | treg MCP (pay-per-call, opcional) — sin Docker ni API keys propias |
 | **Velocidad** | Google PageSpeed Insights API |
 | **Lenguaje** | Python ≥3.11 |
 
@@ -108,9 +136,9 @@ DeepSeek V4 (Flash o Pro) orquesta la conversación, decide qué herramientas ne
 - Python ≥ 3.11
 - Node.js ≥ 20
 - [Wigolo](https://www.npmjs.com/package/wigolo) — `npx wigolo init`
-- Docker Desktop *(solo para OpenSEO)*
 - API key de [DeepSeek](https://platform.deepseek.com/api_keys)
 - API key de Google Cloud [PageSpeed Insights](https://console.cloud.google.com/apis/library)
+- *(Opcional)* Conexión MCP a treg (`TREG_MCP_URL` o `TREG_MCP_COMMAND`) — sin Docker
 
 ### Pasos rápidos
 
@@ -131,24 +159,24 @@ streamlit run streamlit_app.py
 
 Abrir [http://localhost:8501](http://localhost:8501)
 
-### OpenSEO *(opcional)*
+### treg *(opcional)*
+
+Agrega en `.env` la conexión al servidor MCP de treg (HTTP o stdio):
 
 ```bash
-# 1. Asegúrate de tener Docker Desktop abierto
-"C:\Program Files\Docker\Docker\Docker Desktop.exe"
-
-# 2. Levantar el contenedor
-docker compose --env-file .env -f ../open-seo/compose.yaml up -d
-
-# 3. Verificar
-docker ps --filter name=open-seo
-curl http://localhost:3001   # debe responder HTML
-
-# 4. Detener cuando no se use
-docker compose -f ../open-seo/compose.yaml down
+# Opción HTTP (endpoint oficial)
+TREG_MCP_URL=https://treg.to/mcp
+TREG_TOKEN=tu-token-treg
+# Opción stdio
+# TREG_MCP_COMMAND=tu-comando-treg-mcp
+# TREG_MCP_ARGS=
+# Tope de gasto por consulta del usuario (USD)
+TREG_MAX_COST_USD=0.05
 ```
 
-> ⚠️ La primera ejecución descarga ~758 MB y compila Vite + TypeScript (~60-80s).
+Obtén el token con `treg login` (CLI de treg) o desde el dashboard de treg.to; se envía como `Authorization: Bearer` al endpoint MCP.
+
+Si no se configura, Wiseo funciona igual solo con Wigolo (gratis). El saldo y el tope se muestran en la barra lateral; cada tool call de treg reporta su costo al dashboard.
 
 ---
 
@@ -163,29 +191,28 @@ docker compose -f ../open-seo/compose.yaml down
 | *"Encuentra sitios similares a databiq.com para guest posting"* | Wigolo find_similar | Top 10 prospectos con detalles editoriales |
 | *"Busca información sobre SEO ecommerce 2026"* | Wigolo search | Resultados web |
 | *"Investigación de mercado BI en Colombia"* | Wigolo research | Reporte con fuentes |
-| *"Investiga keywords para cafetería online"* | OpenSEO | Volumen, dificultad, CPC |
+| *"Investiga keywords para cafetería online"* | treg | Volumen, dificultad, CPC |
 | *"Valida el llms.txt de anthropic.com"* | geo_llms_txt | Existe, secciones, URLs, sugerencias |
 | *"¿Databiq es citado por ChatGPT y Perplexity?"* | geo_citation_check | Citation Score por plataforma |
 | *"Audita nike.com para GEO"* | geo_content_audit | Score 0-100 + recomendaciones |
 | *"Compara Anthropic vs OpenAI en IA"* | geo_share_of_voice | Ranking, lider, gaps competitivos |
+| *"Auditoría SEO/GEO/AEO completa de ejemplo.com"* | Wigolo + PageSpeed + treg + SQLite + report_builder | Informe con resumen, benchmark, plan, snippets validados, costo y oportunidad económica |
 
 ---
 
 ## 🗺️ Roadmap
-| **1.1** | 🚦 PageSpeed Insights | ✅ Completado |
-| **1.2** | 🕸️ Validador de sitemaps | ✅ Completado |
-| **1.3** | 🔍 Auditoria on-page (57 reglas) | 📋 Pendiente |
-| **2.1** | 🧬 Analizador TF-IDF de contenido | 📋 Pendiente |
-| **4.3** | 📤 Exportacion a Excel | ✅ Completado |
-| **4.4** | 🔗 Prospector de link building | ✅ Completado |
-| **5.1** | 📊 Dashboard de KPIs | ✅ Completado |
-| **5.2** | 💾 Persistencia de sesiones | 📋 Pendiente |
-| **5.4** | 🌍 AI Overviews / SGE | ✅ Completado |
-| **6.1** | 🧪 Suite de tests (52 tests) | ✅ Completado |
-| **8.1** | 🤖 Validador llms.txt | ✅ Completado |
-| **8.2** | 🔍 Detector citas IA (6 plataformas) | ✅ Completado |
-| **8.3** | 📋 Auditoria contenido GEO | ✅ Completado |
-| **8.4** | 🏆 Share of Voice en IA | ✅ Completado |
+El detalle y esfuerzos están en [ROADMAP.md](ROADMAP.md), que contiene **solo trabajo pendiente**.
+
+| Fase | Pendiente |
+|---|---|
+| 1 | Generación de sitemaps XML, validación hreflang, auditoría de imágenes, enlazado interno/huérfanas |
+| 2 | TF-IDF, intención de búsqueda, canibalización, content brief, E-E-A-T |
+| 3 | Validador/generador de Schema.org y contrato JSON del Action Plan |
+| 4 | Dashboard histórico de rank tracking, alertas de cambios en SERP |
+| 5 | Persistencia de conversaciones/proyectos, comparativa multi-dominio, plugin, dashboard GEO |
+| 6 | AEO: robots de crawlers IA, agent readiness, AEO content audit, benchmark, score combinado |
+| 7 | Auditoría de contenido GEO de 5 a 14 señales |
+| 8 | Backlog técnico menor |
 
 ---
 
@@ -210,7 +237,7 @@ MIT © 2026 Edwin Quintero Alzate
 
 ## 🤝 Contribuciones
 
-¿Ideas, bugs o mejoras? Abre un [issue](https://github.com/every-app/open-seo/issues) o escribe al desarrollador.
+¿Ideas, bugs o mejoras? Escribe al desarrollador o abre un issue en el repositorio.
 
 ---
 
@@ -219,8 +246,8 @@ MIT © 2026 Edwin Quintero Alzate
 | Problema | Solución |
 |---|---|
 | Wigolo no conecta | `npx wigolo doctor` — Node ≥ 20 |
-| OpenSEO no conecta | Abrir Docker Desktop, luego `docker compose up -d` |
-| OpenSEO build lento | Primera vez: ~60-80s (Vite + TypeScript). Normal. |
+| treg no conecta | Revisar `TREG_MCP_URL` o `TREG_MCP_COMMAND` en `.env`; si no se usa, Wiseo opera solo con Wigolo |
+| treg sin saldo / tope agotado | Recargar saldo en treg o subir `TREG_MAX_COST_USD`; las tools treg devuelven error descriptivo |
 | PageSpeed error 400 | Verificar `GOOGLE_PAGESPEED_API_KEY` en `.env` |
 | DeepSeek error 401 | Verificar `DEEPSEEK_API_KEY` en `.env` |
 | ModuleNotFoundError: src | Ejecutar desde la carpeta `SEO_Agent/` |

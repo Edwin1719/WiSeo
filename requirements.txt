@@ -8,6 +8,7 @@
 # --- Core ---
 streamlit>=1.42.0,<2
 mcp>=1.6.0,<2           # v2 en alpha, mantenemos v1 estable
+typing_extensions>=4.12.0
 python-dotenv>=1.0.0
 
 # --- LLM (DeepSeek usa API compatible con OpenAI) ---
@@ -19,3 +20,5 @@ plotly>=5.24.0
 openpyxl>=3.1.0
 # --- HTTP (MCP Streamable HTTP transport) ---
 httpx>=0.28.0,<1
+# --- PDF Export ---
+fpdf2>=2.8.0

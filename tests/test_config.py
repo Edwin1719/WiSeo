@@ -6,8 +6,8 @@ import os
 
 from src.utils.config import (
     LLMConfig,
-    OpenSEOConfig,
     PageSpeedConfig,
+    TregConfig,
     WigoloConfig,
     config,
 )
@@ -22,8 +22,8 @@ class TestConfigStructure:
     def test_has_wigolo(self):
         assert hasattr(config, "wigolo")
 
-    def test_has_openseo(self):
-        assert hasattr(config, "openseo")
+    def test_has_treg(self):
+        assert hasattr(config, "treg")
 
     def test_has_pagespeed(self):
         assert hasattr(config, "pagespeed")
@@ -54,8 +54,25 @@ class TestLLMConfigDefaults:
         assert cfg.temperature == 0.3
 
     def test_default_max_tokens(self):
-        cfg = LLMConfig()
-        assert cfg.max_tokens == 4096
+        original = os.environ.pop("DEEPSEEK_MAX_TOKENS", None)
+        try:
+            cfg = LLMConfig()
+            assert cfg.max_tokens == 8192
+        finally:
+            if original is not None:
+                os.environ["DEEPSEEK_MAX_TOKENS"] = original
+
+    def test_max_tokens_env_override(self):
+        original = os.environ.get("DEEPSEEK_MAX_TOKENS")
+        os.environ["DEEPSEEK_MAX_TOKENS"] = "12000"
+        try:
+            cfg = LLMConfig()
+            assert cfg.max_tokens == 12000
+        finally:
+            if original is None:
+                os.environ.pop("DEEPSEEK_MAX_TOKENS", None)
+            else:
+                os.environ["DEEPSEEK_MAX_TOKENS"] = original
 
     def test_default_api_key_empty(self):
         original = os.environ.pop("DEEPSEEK_API_KEY", None)
@@ -77,10 +94,41 @@ class TestWigoloConfigDefaults:
         assert cfg.args == ["-y", "wigolo"]
 
 
-class TestOpenSEOConfigDefaults:
-    def test_default_mcp_url(self):
-        cfg = OpenSEOConfig()
-        assert cfg.mcp_url == "http://localhost:3001/mcp"
+class TestTregConfigDefaults:
+    def test_default_mcp_url_empty(self):
+        original = os.environ.pop("TREG_MCP_URL", None)
+        try:
+            cfg = TregConfig()
+            assert cfg.mcp_url == ""
+        finally:
+            if original is not None:
+                os.environ["TREG_MCP_URL"] = original
+
+    def test_default_token_empty(self):
+        original = os.environ.pop("TREG_TOKEN", None)
+        try:
+            cfg = TregConfig()
+            assert cfg.token == ""
+        finally:
+            if original is not None:
+                os.environ["TREG_TOKEN"] = original
+
+    def test_default_max_cost(self):
+        original = os.environ.pop("TREG_MAX_COST_USD", None)
+        try:
+            cfg = TregConfig()
+            assert cfg.max_cost_usd == 0.05
+        finally:
+            if original is not None:
+                os.environ["TREG_MAX_COST_USD"] = original
+
+    def test_enabled_false_without_config(self):
+        cfg = TregConfig(mcp_url="", command="")
+        assert cfg.enabled is False
+
+    def test_enabled_with_url(self):
+        cfg = TregConfig(mcp_url="http://localhost:9999/mcp", command="")
+        assert cfg.enabled is True
 
 
 class TestPageSpeedConfigDefaults:

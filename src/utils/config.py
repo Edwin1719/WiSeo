@@ -26,7 +26,9 @@ class LLMConfig:
     api_key: str = field(default_factory=lambda: os.getenv("DEEPSEEK_API_KEY", ""))
     base_url: str = "https://api.deepseek.com"
     temperature: float = 0.3
-    max_tokens: int = 4096
+    max_tokens: int = field(
+        default_factory=lambda: int(os.getenv("DEEPSEEK_MAX_TOKENS", "8192"))
+    )
 
 
 @dataclass(frozen=True)
@@ -40,15 +42,23 @@ class WigoloConfig:
 
 
 @dataclass(frozen=True)
-class OpenSEOConfig:
-    """Configuracion del MCP de OpenSEO (self-hosted Docker)."""
+class TregConfig:
+    """Configuracion del MCP de treg (datos SEO medidos, pay-per-call)."""
 
-    mcp_url: str = field(
-        default_factory=lambda: os.getenv("OPENSEO_MCP_URL", "http://localhost:3001/mcp")
+    mcp_url: str = field(default_factory=lambda: os.getenv("TREG_MCP_URL", ""))
+    token: str = field(default_factory=lambda: os.getenv("TREG_TOKEN", ""))
+    command: str = field(default_factory=lambda: os.getenv("TREG_MCP_COMMAND", ""))
+    args: list[str] = field(
+        default_factory=lambda: (os.getenv("TREG_MCP_ARGS") or "").split()
     )
-    dataforseo_key: str = field(
-        default_factory=lambda: os.getenv("DATAFORSEO_API_KEY", "")
+    max_cost_usd: float = field(
+        default_factory=lambda: float(os.getenv("TREG_MAX_COST_USD", "0.05"))
     )
+
+    @property
+    def enabled(self) -> bool:
+        """True si hay conexion HTTP o comando stdio configurado."""
+        return bool(self.mcp_url or self.command)
 
 
 @dataclass(frozen=True)
@@ -62,13 +72,25 @@ class PageSpeedConfig:
 
 
 @dataclass(frozen=True)
+class StorageConfig:
+    """Persistencia local SQLite (rank tracking, snapshots de auditoria)."""
+
+    db_path: str = field(
+        default_factory=lambda: os.getenv(
+            "WISEO_DB_PATH", str(PROJECT_ROOT / "data" / "wiseo.db")
+        )
+    )
+
+
+@dataclass(frozen=True)
 class Config:
     """Configuracion completa del SEO Agent."""
 
     llm: LLMConfig = field(default_factory=LLMConfig)
     wigolo: WigoloConfig = field(default_factory=WigoloConfig)
-    openseo: OpenSEOConfig = field(default_factory=OpenSEOConfig)
+    treg: TregConfig = field(default_factory=TregConfig)
     pagespeed: PageSpeedConfig = field(default_factory=PageSpeedConfig)
+    storage: StorageConfig = field(default_factory=StorageConfig)
     project_root: Path = PROJECT_ROOT
 
 

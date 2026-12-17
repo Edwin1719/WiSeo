@@ -1,520 +1,227 @@
-# 🗺️ ROADMAP — SEO Agent
+# 🗺️ ROADMAP — Wiseo (SEO Agent)
 
-> **Version actual:** v0.4
-> **Stack:** Streamlit + DeepSeek V4 Flash + Wigolo + OpenSEO (DataForSEO) + Google PageSpeed Insights
-> **Cobertura estimada hoy:** ~90% de tareas SEO diarias + GEO (Generative Engine Optimization)
-> **Tests:** 40 tests pytest (pase incondicional)
+> **Versión actual:** v0.10 · **Alcance de este documento:** solo trabajo pendiente
+> **Stack:** Streamlit + DeepSeek V4 Flash + Wigolo + treg (MCP, pay-per-call) + Google PageSpeed Insights + SQLite
+> **Tests:** 108 casos en `tests/` (0 dependencias de red)
+> **Última revisión:** 2026-12-17
+
+Las capacidades ya implementadas (v0.5–v0.10) están documentadas en `README.md` y `CHANGELOG.md` y **no se repiten aquí**: datos SEO medidos con treg, GEO medido (5 motores de IA) con presupuesto parcial y exclusión de motores fallidos, rank tracking/drift y auditoría on-page con SQLite, SEO local (local pack, Maps, reseñas, NAP), informe MVP vendible (resumen ejecutivo, benchmark competitivo, plan P0/P1/P2, snippets validados, costo treg y cuantificación económica) e informe Excel/PDF con metodología, fuentes y costo.
+
+**Base que ya existe y debe reutilizarse (no reconstruir):**
+
+- Tools treg: `treg_keywords`, `treg_keyword_ideas`, `treg_domain_overview`, `treg_serp`, `treg_backlinks_summary`, `treg_backlinks_profile`, `treg_ai_citations`, `treg_ai_overview`, `treg_share_of_voice`, `treg_local_pack`.
+- Tools locales/SQLite: `seo_track_keywords`, `seo_rank_history`, `seo_onpage_audit` (score, 52 checks, hreflang, JSON-LD, drift), `seo_local_audit`.
+- Base gratuita intacta: Wigolo (`search`, `fetch`, `extract`, `crawl`, `research`, `find_similar`), `geo_*`, `seo_ai_overview`, `seo_validate_sitemaps` (guarda `robots_raw` además del resumen), `pagespeed_analyze`.
+- Entregable implementado: `report_builder.py` (resumen ejecutivo, benchmark, plan de acción, costo, hojas `Snippets`/`Costos`/`SERP`), `snippet_guard.py` (validación JSON-LD/robots/XML y placeholders) y `business_impact.py` (cuantificación económica conservadora con tope de uplift 25%).
+- Exportación: `export_to_excel` / `export_to_pdf` con hojas/secciones de metodología, fuentes, costo, resumen ejecutivo, cuantificación económica y revisión de snippets; `build_report_metadata`.
 
 ---
 
 ## 🎯 Visión
 
-Convertir el SEO Agent en una **plataforma unificada de analisis SEO + GEO** que cubra >=95% de las tareas diarias de un profesional SEO, incluyendo visibilidad en motores de IA (ChatGPT, Perplexity, Gemini, Google AI Overviews), todo desde lenguaje natural, con costo cercano a $0 y sin depender de herramientas SAAS costosas (Semrush, Ahrefs, SurferSEO, Profound, Otterly).
+Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, con costo controlado (núcleo gratuito con Wigolo/PageSpeed/DeepSeek; datos medidos vía treg con tope por consulta) y sin SAAS de $50-100/mes.
 
 ---
 
-## 📦 Fase 1 — SEO Técnico (Prioridad: Alta)
+## 🧭 Principios de diseño
 
-### 1.1 🚦 PageSpeed Insights API ✅ **COMPLETADO**
-
-Herramienta `pagespeed_analyze` implementada en el agente. Reporta score (0-100), LCP, CLS, INP, TTFB, FCP, Speed Index. Comparativa mobile/desktop automática. API key gratuita de Google Cloud Console.
-
----
-
-### 1.2 🕸️ Validador de Sitemaps y robots.txt ✅ **COMPLETADO**
-
-Herramienta `seo_validate_sitemaps` implementada. Analiza robots.txt (User-agent, Disallow, Allow, Sitemap), parsea sitemaps XML, detecta conflictos con Disallow. Sin API keys.
+1. **Costo controlado** — Wigolo/DeepSeek/PageSpeed son gratis; treg solo para datos medidos con tope por consulta (`TREG_MAX_COST_USD`, default $0.05). Nunca romper el flujo si treg falla o se agota.
+2. **Lenguaje natural primero** — todo accesible desde el chat del agente.
+3. **No duplicar ni tocar lo que funciona** — si Wigolo o una tool existente ya lo cubre, se reutiliza; las tools gratuitas/estimadas (`geo_*`, `wigolo_*`) no se reemplazan por versiones pagas.
+4. **Exportable y auditable** — resultados con metodología, fuentes y costo.
+5. **Testing** — cada feature nueva incluye tests pytest con mocks (0 red).
+6. **Atribución** — las ideas adaptadas de terceros se citan (ver Referencias).
 
 ---
 
-### 1.3 🔍 Auditoría on-page técnica
+## 📦 Roadmap por fases (pendiente)
 
-**Problema:** Wigolo `extract` devuelve datos crudos, pero no hay un análisis estructurado de problemas on-page.
+### Fase 1 — SEO técnico (prioridad alta)
 
-**Solución:** Tool de auditoría que verifique:
-- Meta titles: longitud, duplicados, missing
-- Meta descriptions: longitud, missing
-- Encabezados (H1-H6): estructura correcta, H1 único, missing
-- Imágenes: alt text presente, missing
-- Canonical: presente, consistente
-- Open Graph / Twitter Cards: presente
-- Structured data (JSON-LD): validación básica
-- Redirecciones: detectar cadenas, broken links internos
-- Tiempo de respuesta del servidor
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 1.1 | Generación de sitemaps XML | 1.5h | $0 | claude-seo |
+| 1.2 | Validación hreflang / SEO internacional | 2h | $0 | claude-seo |
+| 1.3 | Auditoría de imágenes | 2h | $0 | claude-seo |
+| 1.4 | Mapa de enlazado interno y páginas huérfanas | 3h | $0 | claude-seo |
 
-**Dependencias:** Wigolo `extract` + lógica Python de validación.
+**1.1 Generación de sitemaps XML** — a partir del crawl (Wigolo `crawl`) generar sitemap de URLs, validarlo y ofrecerlo descargable. Complementa el validador ya existente (`seo_validate_sitemaps`).
 
-**Esfuerzo:** ~4-5h
-**Costo:** $0
+**1.2 Validación hreflang** — `seo_onpage_audit` ya extrae los pares `hreflang`/`href`; falta validar reciprocidad, `x-default`, idiomas faltantes y URLs inexistentes.
 
----
+**1.3 Auditoría de imágenes** — `seo_onpage_audit` solo reporta el conteo de imágenes; falta alt text presente/descriptivo, nombres de archivo, formatos modernos (WebP/AVIF), dimensiones y peso.
 
-## 📊 Fase 2 — Análisis de Contenido e Intención (Prioridad: Media-Alta)
-
-### 2.1 🧬 Analizador semántico TF-IDF
-
-**Problema:** Herramientas como SurferSEO y Frase.io (≥$50/mes) se basan en análisis TF-IDF para recomendar términos relacionados. No tenemos nada equivalente.
-
-**Solución:** Módulo de análisis de contenido que:
-- Extraiga el texto principal de una URL (Wigolo `fetch`)
-- Calcule frecuencia de términos (TF-IDF) contra el SERP completo
-- Identifique palabras clave relacionadas que el contenido NO está cubriendo
-- Mida legibilidad (Flesch-Kincaid) y densidad de keywords
-- Compare contra competidores del top 10 del SERP
-
-**Dependencias:** `scikit-learn` (ya instalado), `textstat` (nueva, pip install).
-
-**Esfuerzo:** ~5-6h
-**Costo:** $0
+**1.4 Enlazado interno y huérfanas** — crawl BFS → grafo de enlaces internos, oportunidades de enlazado y páginas sin enlaces entrantes (hoy solo se reporta `internal_links_count` en la auditoría on-page).
 
 ---
 
-### 2.2 🎯 Clasificador de intención de búsqueda
+### Fase 2 — Contenido e intención (prioridad media-alta)
 
-**Problema:** No todo keyword vale la pena. Clasificar intención (informational, navigational, commercial, transactional) es clave para priorizar contenido.
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 2.1 | Analizador semántico TF-IDF | 5-6h | $0 | Propio |
+| 2.2 | Clasificador de intención de búsqueda | 3h | $0 | Propio |
+| 2.3 | Detector de canibalización de keywords | 4h | $0 | Propio |
+| 2.4 | Content brief + clustering SERP | 4h | $0 | claude-seo |
+| 2.5 | E-E-A-T heurístico | 3h | $0 | claude-seo |
 
-**Solución:** Tool que analice el SERP de una keyword y clasifique:
-- Tipo de resultados dominantes (blogs, productos, categorías, videos)
-- Intención inferida del contenido del top 10
-- SERP features presentes (featured snippet, knowledge panel, people also ask, shopping, videos)
-- Recomendación de tipo de contenido a crear
+**2.1 TF-IDF** — texto principal vía `wigolo_fetch`/`extract` y TF-IDF contra el top 10 del SERP (`treg_serp`), términos faltantes y densidad de keywords. La legibilidad Flesch-Kincaid ya la entrega `seo_onpage_audit`, no repetirla. Dependencias: `scikit-learn` (ya instalado).
 
-**Dependencias:** OpenSEO `get_serp_results` + Wigolo `search` + lógica de clasificación por LLM (DeepSeek).
+**2.2 Clasificador de intención** — SERP dominante (blogs, productos, categorías, video), features (snippet, PAA, knowledge panel, shopping), intención y tipo de contenido recomendado. Dependencias: `treg_serp` + Wigolo + DeepSeek.
 
-**Esfuerzo:** ~3h
-**Costo:** $0 (usa DeepSeek + OpenSEO que ya tienes)
+**2.3 Canibalización** — agrupar URLs por tema, detectar solapamiento, recomendar consolidación/redirección. Dependencias: Wigolo `crawl`/`search` + similitud semántica.
 
----
+**2.4 Content brief** — brief accionable (keywords objetivo, outline, entidades, enlaces internos sugeridos) derivado de `treg_serp` + `treg_keywords` + `wigolo_search`/`fetch` + clustering semántico.
 
-### 2.3 🔗 Detector de canibalización de keywords
-
-**Problema:** Cuando dos páginas del mismo dominio compiten por la misma keyword, se canibalizan. Difícil de detectar manualmente.
-
-**Solución:** Tool que para un dominio dado:
-- Analice sus URLs (Wigolo `crawl`)
-- Agrupe por keywords objetivo
-- Detecte solapamiento temático entre páginas
-- Recomiende consolidación o redirección
-
-**Dependencias:** Wigolo `crawl` + lógica de similitud semántica.
-
-**Esfuerzo:** ~4h
-**Costo:** $0
+**2.5 E-E-A-T heurístico** — autoría visible, credenciales, fechas de publicación/actualización, fuentes citadas, páginas about/contacto y señales de confianza. Alimenta el score GEO y AEO. Dependencias: `wigolo_extract`.
 
 ---
 
-## 📈 Fase 3 — Monitoreo y Alertas (Prioridad: Media)
+### Fase 3 — Schema, salida y reportes (prioridad alta)
 
-### 3.1 📉 Rank Tracking continuo con dashboard
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 3.1 | Validador por tipo y generador de Schema.org | 3h | $0 | claude-seo |
+| 3.2 | Contrato JSON normalizado del "Action Plan" | 1.5h | $0 | claude-seo |
 
-**Problema:** OpenSEO tiene rank tracking, pero no hay dashboard histórico ni alertas de cambios.
+**3.1 Schema.org** — `seo_onpage_audit` lista tipos JSON-LD e inválidos y `snippet_guard.py` ya valida sintaxis, URLs contra `robots.txt`, `SearchAction` bloqueados, XML y placeholders. Falta validar propiedades requeridas/obligatorias por tipo (`FAQPage`, `HowTo`, `Article`, `Organization`, `Product`, `BreadcrumbList`) y ofrecer un generador asistido de snippets válidos.
 
-**Solución:**
-- Integrar OpenSEO `get_rank_tracker` en un dashboard persistente
-- Almacenar histórico en SQLite local
-- Gráfico de evolución de posiciones por keyword
-- Alertas de cambios significativos (subió/bajó ≥5 posiciones)
-
-**Dependencias:** SQLite (stdlib) + Plotly (ya instalado).
-
-**Esfuerzo:** ~5h
-**Costo:** $0
+**3.2 Action Plan (contrato de salida)** — `report_builder.py` ya extrae el plan P0/P1/P2 del informe a una hoja estructurada y el prompt exige responsable/KPI/verificación. Falta un esquema JSON normalizado y validado en el orquestador (`issue`, `impacto`, `por qué importa`, `cómo arreglarlo`, `cómo verificar que funcionó`). *Cambio transversal, primero de la lista.*
 
 ---
 
-### 3.2 🔔 Alertas de cambios en SERP
+### Fase 4 — Monitoreo (prioridad media)
 
-**Problema:** Los SERPs cambian constantemente. Detectar cuándo aparece un nuevo competidor, desaparece un featured snippet, o cambia el top 10 es valioso.
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 4.1 | Dashboard histórico de rank tracking | 4h | $0 | Propio |
+| 4.2 | Alertas de cambios en SERP | 4h | ~$0.02/consulta | Propio |
 
-**Solución:** Monitoreo periódico de SERPs para keywords configuradas:
-- Comparar resultados contra la última vez que se consultó
-- Detectar: nuevos competidores, competidores que salieron, cambios en featured snippets
-- Notificación en la UI del agente
+**4.1 Dashboard histórico** — el backend SQLite ya existe (`seo_track_keywords` guarda snapshots y `seo_rank_history` devuelve serie + delta); falta visualización en `pages/dashboard.py` (gráfico Plotly por keyword) y alerta cuando el cambio sea ≥5 posiciones.
 
-**Dependencias:** OpenSEO `get_serp_results`.
-
-**Esfuerzo:** ~4h
-**Costo:** ~$0.02/consulta (con las recargas de DataForSEO)
+**4.2 Alertas SERP** — comparar el top 10 actual (`treg_serp`) contra el anterior: nuevos competidores, salidas y cambios de snippet. Reutiliza SQLite/`rank_snapshots` (añadir tabla de resultados si se requiere), sin duplicar persistencia.
 
 ---
 
-## 🤖 Fase 4 — Automatización Inteligente (Prioridad: Media-Baja)
+### Fase 5 — Producto y automatización (prioridad media-baja)
 
-### 4.1 📋 Generación de reportes PDF
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 5.1 | Persistencia de sesiones y proyectos | 3h | $0 | Propio |
+| 5.2 | Comparativa multi-dominio | 4h | ~$0.03/dominio | Propio |
+| 5.3 | Plugin de navegador | 6-8h | $0 | Propio |
+| 5.4 | Dashboard GEO | 3h | $0 | Propio |
 
-**Problema:** Los análisis del agente solo existen dentro del chat. No hay forma de exportar un análisis completo a PDF para compartir con clientes o stakeholders.
+**5.1 Persistencia de sesiones** — SQLite ya persiste snapshots de ranking y auditorías; falta historial de conversaciones, keywords investigadas, caché por dominio y configuración de proyectos entre sesiones.
 
-**Solución:** Generador de reportes PDF que incluya:
-- Resumen ejecutivo
-- KPIs principales (tráfico estimado, keywords, backlinks)
-- Gráficos de rendimiento
-- Recomendaciones priorizadas
-- Datos de la consulta que generó el reporte
+**5.2 Comparativa multi-dominio** — 3-5 dominios lado a lado: keywords compartidas/exclusivas, backlinks (`treg_backlinks_summary`/`treg_backlinks_profile`), solapamiento y fortalezas relativas. Dependencias: `treg_domain_overview` + `treg_keywords` + `treg_backlinks_profile`.
 
-**Dependencias:** `weasyprint` o `reportlab` (pip install).
+**5.3 Plugin de navegador** — extensión que envía la URL actual al agente y muestra un resumen; requiere API ligera (FastAPI) sobre el backend de Streamlit.
 
-**Esfuerzo:** ~5h
-**Costo:** $0
-
----
-
-### 4.2 📱 Plugin de navegador (extensión)
-
-**Problema:** Para analizar una página, hay que copiar la URL, ir al agente, pegar la URL, esperar. Es lento.
-
-**Solución:** Extensión de Chrome/Firefox que:
-- Añada un botón "Analizar con SEO Agent" en la barra
-- Envíe la URL actual al agente vía API
-- Muestre un resumen rápido del análisis en un popup
-- Enlace al agente completo para análisis detallado
-
-**Dependencias:** API REST en el backend de Streamlit (FastAPI ligero).
-
-**Esfuerzo:** ~6-8h
-**Costo:** $0
+**5.4 Dashboard GEO** — pestaña con citas medidas por plataforma (`treg_ai_citations`), Share of Voice (`treg_share_of_voice`), score GEO estimado (`geo_content_audit`) y evolución temporal (guardar snapshots GEO en SQLite; hoy hay herramientas pero no histórico ni dashboard).
 
 ---
 
-### 4.3 📤 Exportacion a Excel ✅ **COMPLETADO**
+### Fase 6 — AEO: Answer Engine Optimization (prioridad alta)
 
-**Problema:** Los analisis del agente solo existian dentro del chat. No habia forma de exportarlos para analisis externo o compartir con clientes.
+> **Contexto:** AEO optimiza contenido para answer engines y asistentes (AI Overviews, ChatGPT Search, Perplexity, Gemini, Copilot, DeepSeek). Complementa la medición GEO con **answerability**. Sin headless browser.
 
-**Solucion:** Boton de descarga junto a cada respuesta del agente en el chat. Genera un archivo Excel con el analisis completo, fecha y consulta original.
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 6.1 | Auditoría del acceso de crawlers IA en `robots.txt` | 1h | $0 | claude-seo |
+| 6.2 | Agent readiness (subset: Markdown/HTML limpio + alternates) | 2h | $0 | claude-seo |
+| 6.3 | AEO Content Audit (answerability score) | 3-4h | $0 | Propio |
+| 6.4 | Benchmark AEO vs competidores | 3h | $0 | claude-seo |
+| 6.5 | Score combinado SEO + GEO + AEO | 2h | $0 | Propio |
 
-**Archivos modificados:** `src/ui/components.py` (+19), `streamlit_app.py` (+10), `requirements.txt` (+1)
+**6.1 Crawlers IA en `robots.txt`** — detectar bloqueos involuntarios a `GPTBot`, `OAI-SearchBot`, `ClaudeBot`, `PerplexityBot`, `Google-Extended` y `DeepSeek`. Reutiliza el parser de `seo_validate_sitemaps` (que ya conserva `robots_raw`) y la validación de URLs de `snippet_guard.py`; falta una tool específica que evalúe reglas por bot, `Content-Signal` y cobertura de `OAI-SearchBot`.
 
-**Dependencias:** `pandas` (ya instalado), `openpyxl>=3.1.0`.
+**6.2 Agent readiness (subset)** — versión Markdown accesible, HTML limpio sin gating JS crítico, `llms.txt` presente (ya validado por `geo_llms_txt`) y sitemaps para agentes. *Fuera de alcance: WebMCP y Lighthouse Agentic Browsing.*
 
-**Esfuerzo:** ~30min
-**Costo:** $0
----
+**6.3 AEO Content Audit** — score 0-100 con señales: resumen/definición al inicio, estructura Q&A (H2 preguntas), FAQ schema (o ausencia), pasos numerados, listas y tablas, claridad de párrafos, frescura y datos citables. Dependencias: `wigolo_extract` + `wigolo_fetch` + validación Python.
 
-### 4.4 🔗 Prospector de Link Building ✅ **COMPLETADO**
+**6.4 Benchmark AEO** — comparar answerability de la propia página contra 3-5 competidores del SERP (`treg_serp`) y detectar preguntas que la competencia responde y el sitio no.
 
-**Problema:** No existía forma de descubrir sitios web para guest posting o link building desde el agente. Había que salir a herramientas externas (Ahrefs, Semrush).
-
-**Solución:** Tool `wigolo_find_similar` implementada. Dada una URL, encuentra páginas temáticamente similares usando fusión keyword + embedding + web. Profundamente integrada en el tool registry y ejecutor.
-
-**Valor agregado:** Reemplaza Ahrefs Link Intersect ($129/mes) y Semrush Domain vs Domain ($139/mes).
-
-**Archivos modificados:** `src/mcp/clients.py` (+5), `src/agent/orchestrator.py` (+15)
-
-**Esfuerzo:** ~15min
-**Costo:** $0
+**6.5 Score combinado** — una sola respuesta con desglose SEO / GEO / AEO y recomendación unificada priorizada.
 
 ---
 
-## 🧪 Fase 5 — Mejoras de UX y Calidad de Vida (Prioridad: Media)
+### Fase 7 — GEO avanzado (prioridad media)
 
-### 5.1 🎨 Dashboard de KPIs en vivo ✅ **COMPLETADO**
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 7.1 | Ampliar auditoría de contenido GEO de 5 a 14 señales | 4h | $0 | Propio |
 
-Dashboard funcional que se alimenta automáticamente de las tool calls del agente. Muestra: keywords investigadas, dominios analizados, SERPs consultados, tools ejecutadas, análisis PageSpeed y últimas consultas. Sin datos falsos ni placeholders.
-
-**Archivos modificados:** `streamlit_app.py`, `pages/dashboard.py`, `src/agent/orchestrator.py`
-
----
-
-### 5.2 💾 Persistencia de sesiones
-
-**Problema:** Al recargar la página se pierde todo el historial del chat y los datos recolectados.
-
-**Solución:** Persistencia local (SQLite):
-- Historial de conversaciones
-- Keywords investigadas (evita re-consultar)
-- Datos de dominios analizados (cache)
-- Configuración de proyectos SEO
-
-**Dependencias:** SQLite (stdlib).
-
-**Esfuerzo:** ~4h
-**Costo:** $0
+**7.1** — `geo_content_audit` (Wigolo) mantiene las 5 señales actuales: structured data, estadísticas y fuentes, headings, frescura y profundidad. Señales pendientes (9): densidad de entidades, citabilidad refinada de fuentes, legibilidad, FAQ/HowTo schema, E-E-A-T de autoría, multimedia, enlazado interno, frases citables y completitud semántica. *Nota: la medición de citas/SoV en motores reales ya existe con `treg_ai_citations`/`treg_share_of_voice`; esta fase es solo la auditoría de contenido.*
 
 ---
 
-### 5.3 🌐 Comparativa multi-dominio
+### Fase 8 — Backlog técnico (baja prioridad)
 
-**Problema:** Hoy solo se puede analizar un dominio a la vez. Un análisis competitivo serio requiere comparar 3-5 dominios lado a lado.
-
-**Solución:** Tool que compare múltiples dominios simultáneamente:
-- Tráfico estimado lado a lado
-- Top keywords compartidas vs exclusivas
-- Perfiles de backlinks comparados
-- Fortalezas y debilidades relativas
-- Matriz de solapamiento de keywords
-
-**Dependencias:** OpenSEO `get_domain_overview` + lógica de comparación.
-
-**Esfuerzo:** ~4h
-**Costo:** ~$0.03/dominio extra
-
----
-
-### 5.4 🌍 Análisis de AI Overviews / SGE ✅ **COMPLETADO**
-
-Herramienta `seo_ai_overview` implementada. Busca en la web y detecta si una keyword activa respuestas generadas por IA, identificando indicios como "AI Overview", "AI-generated" o "resumen de IA" en los resultados de búsqueda.
-
-**Archivos modificados:** `src/agent/orchestrator.py`
-
----
-
-## 🧪 Fase 6 — Testing y Calidad (Prioridad: Alta)
-
-### 6.1 🧪 Suite de Tests Automatizados ✅ **COMPLETADO**
-
-**Problema:** El proyecto tenía 0 tests. Cualquier cambio podía romper funcionalidad sin detección.
-
-**Solución:**
-- **40 tests** pytest con pytest-asyncio ejecutándose en 5.29s
-- Cobertura del núcleo del sistema:
-  - `_parse_tool_result` — 6 tests (hotspot fan-in 15)
-  - `ToolExecutor` — dispatch, error handling, 4 variantes
-  - `_check_ai_overview` — detección, no-detección, error
-  - `_validate_sitemaps` — 4 casos con HTTP mockeado
-  - `SEOAgent` — state management, reset, history
-  - `Config` — defaults y estructura del singleton
-  - Dashboard stats — extracción desde tool_calls_log
-- 0 dependencias de red, 0 modificaciones a código fuente
-
-**Archivos nuevos:** `tests/__init__.py`, `tests/conftest.py`, `tests/test_config.py`, `tests/test_mcp_clients.py`, `tests/test_orchestrator.py`
-
-**Ejecución:** `python -m pytest tests/ -v`
-
-**Esfuerzo:** ~1.5h
-**Costo:** $0
-
----
-
-## 🧹 Fase 7 — Optimización de Código (Prioridad: Media)
-
-### 7.1 🧼 Limpiezas aplicadas ✅ **COMPLETADO**
-
-Durante la sesión de refactorización del 24 de julio de 2026:
-
-| # | Hallazgo | Archivo | Impacto |
+| ID | Archivo | Hallazgo | Esfuerzo |
 |---|---|---|---|
-| H3 | Eliminadas `run()` y `_call_llm()` (dead code) | `orchestrator.py` | -59 líneas |
-| H5 | `_DummyOpenSEO` colapsado a `__getattr__` | `streamlit_app.py` | -27 líneas |
-| H6 | `tool_call_status()` integrado en streaming | `streamlit_app.py` | Código muerto → vivo |
-| M8 | Eliminado doble cierre de sesiones MCP | `streamlit_app.py` | -5 líneas, menos errores |
-| H4 | `id()` → `hash()` en keys de Streamlit | `streamlit_app.py` | Widgets estables |
-| M3 | `import json` movido a nivel de módulo | `clients.py` | Micro-optimización hotspot |
-| M5+M6 | Fixes en carga de .env y args | `config.py` | 2 bugs potenciales eliminados |
-| L1+L2 | Sección SERPs agregada al dashboard | `dashboard.py` | +8 líneas, info completa |
-
-### 7.2 📋 Pendientes de optimización — baja prioridad
-
-| # | Archivo | Hallazgo | Esfuerzo |
-|---|---|---|---|
-| M1 | `config.py` | `dataforseo_key` se lee de .env pero nunca se usa | ~2 min |
-| M2 | `clients.py` | `WigoloClient.agent()` existe pero no tiene tool definition | ~5 min |
-| M4 | `components.py` | `delta_color` en metric_card: 6 líneas → 1 ternario | ~1 min |
+| M2 | `clients.py` | `WigoloClient.agent()` existe sin tool definition | ~5 min |
+| M4 | `components.py` | `delta_color` en `metric_card`: 6 líneas → 1 ternario | ~1 min |
 | L3 | `orchestrator.py` | `ToolResult.role` nunca se lee | ~1 min |
-| L4 | `orchestrator.py` | `str(search_result).lower()` frágil en _check_ai_overview | ~3 min |
-| L5 | `orchestrator.py` | Key `"title"` devuelve URL en pagespeed_analyze | ~1 min |
-
-
----
-
-## 🤖 Fase 8 — GEO: Generative Engine Optimization (Prioridad: Alta)
-
-> **Contexto:** En 2026, el 69% de busquedas en Google son zero-click (Similarweb 2025) y solo el 8% de usuarios hace clic cuando hay AI Overview (Pew Research 2025). El 83% de las citas en AI Overviews provienen de paginas **fuera del top 10 organico** (ConvertMate 2026). GEO es la disciplina de optimizar contenido para ser citado por motores de IA: Google AI Overviews, ChatGPT, Perplexity, Gemini, Claude, Copilot, DeepSeek.
->
-> **Stack GEO:** Wigolo (busqueda multi-plataforma) + DeepSeek (analisis de texto) + logica Python de validacion. Sin APIs externas de pago.
+| L4 | `orchestrator.py` | `str(search_result).lower()` frágil en `_check_ai_overview` | ~3 min |
+| L5 | `orchestrator.py` | Key `"title"` devuelve URL en `pagespeed_analyze` | ~1 min |
 
 ---
 
-### 8.1 🤖 `geo_llms_txt` — Validador/Generador de llms.txt ✅ **COMPLETADO**
+## 📊 Resumen de esfuerzo (trabajo pendiente)
 
-**Problema:** `llms.txt` es un estandar emergente (como `robots.txt`) que le dice a los crawlers de IA que contenido pueden indexar. La mayoria de sitios no lo tienen o esta mal configurado.
+| Fase | Tema | Esfuerzo |
+|---|---|---|
+| 1 | SEO técnico | ~8.5h |
+| 2 | Contenido e intención | ~19.5h |
+| 3 | Schema y contrato de salida | ~4.5h |
+| 4 | Monitoreo (pendientes) | ~8h |
+| 5 | Producto y automatización | ~16-18h |
+| 6 | AEO | ~11-12h |
+| 7 | GEO avanzado | ~4h |
+| 8 | Backlog técnico | ~0.2h |
 
-**Solucion:** Tool que:
-- Detecta si existe `https://dominio.com/llms.txt`
-- Lo valida contra el spec (Markdown, secciones, URLs)
-- Sugiere contenido faltante basado en el sitemap
-- Opcional: genera un `llms.txt` inicial
-
-**Dependencias:** HTTP GET + parseo Python. Mismo patron que `seo_validate_sitemaps`.
-
-**Esfuerzo:** ~1.5h
-**Costo:** $0
-
----
-
-### 8.2 🔍 `geo_citation_check` — Detector de Citas en IA Multi-Plataforma ✅ **COMPLETADO**
-
-**Problema:** `seo_ai_overview` solo verifica Google. Pero las marcas son citadas (o ignoradas) en ChatGPT, Perplexity, Gemini, Claude, Copilot y DeepSeek. No hay visibilidad multi-plataforma.
-
-**Solucion:** Tool que para una marca + keywords:
-- Busca en 4+ plataformas de IA (ChatGPT Search, Perplexity, Gemini, Google AI Overviews)
-- Detecta si la marca/URL es citada en cada plataforma
-- Extrae el contexto de la mencion (sentimiento, precision, posicion)
-- Calcula un **Citation Score** (0-100%) y **Share of Model** (en cuantas plataformas aparece)
-
-**Dependencias:** Extiende `seo_ai_overview`. Usa `wigolo_search` multi-query. Cero APIs nuevas.
-
-**Esfuerzo:** ~2h
-**Costo:** $0
+**Total:** ~72–75h de desarrollo pendiente · **Costo de herramientas:** núcleo $0; treg opcional pay-per-call (~$0.0002–0.02/llamada, tope $0.05/consulta).
 
 ---
 
-### 8.3 📋 `geo_content_audit` — Auditoria de Contenido GEO (5 senales) ✅ **COMPLETADO**
+## 🧭 Orden de ejecución recomendado (sprints)
 
-**Problema:** La IA cita contenido que cumple ciertas senales: datos verificables, estructura clara, entidades definidas, E-E-A-T, frescura. No hay forma de auditar que tan "citable" es una pagina.
+> Regla: primero lo barato que mejora todo (contrato de salida) y lo alineado con el diferencial del producto (AEO/GEO), después profundidad técnica y monitoreo.
 
-**Solucion:** Tool que evalua una URL contra **14 senales GEO**:
+| Sprint | Contenido | Resultado |
+|---|---|---|
+| **A (inmediato)** | 3.2 Action Plan · 6.1 robots IA · 6.3 AEO audit · 3.1 Schema | Producto "responde como auditor": plan priorizado + AEO + schema |
+| **B** | 1.1 sitemap gen · 1.2 hreflang · 1.3 imágenes · 1.4 enlazado interno | SEO técnico completo sobre la base on-page actual |
+| **C** | 4.1 dashboard rank · 4.2 alertas SERP · 5.4 dashboard GEO | Monitoreo recurrente y visualización histórica |
+| **D** | 2.1 TF-IDF · 2.2 intención · 2.5 E-E-A-T | Análisis de contenido competitivo |
+| **E** | 5.1 persistencia sesiones/proyectos · 5.2 multi-dominio · 6.2 agent readiness | Producto persistente y comparativo |
+| **F** | 2.3 canibalización · 2.4 content brief · 6.4 benchmark AEO · 6.5 score combinado · 7.1 14 señales | Cobertura avanzada de contenido y GEO |
+| **G** | 5.3 plugin navegador · backlog técnico | Extensión y pulido final |
 
-| Senal | Que mide |
+---
+
+## 🚫 Fuera de alcance
+
+| Capacidad | Por qué no se replica |
 |---|---|
-| Structured data (JSON-LD) | Presencia y validez de schema markup |
-| Entity density | Entidades nombradas: personas, empresas, productos, lugares |
-| Citations & sources | Enlaces a fuentes autoritativas (.edu, .gov, Wikipedia) |
-| Statistics & data points | Numeros, porcentajes, estudios citables |
-| Content freshness | `lastmod`, fecha del articulo |
-| Readability | Flesch-Kincaid (espanol/ingles) |
-| Heading structure | H1 unico, jerarquia correcta |
-| FAQ/HowTo schema | Schema de preguntas/respuestas |
-| Author E-E-A-T | Biografia, credenciales, enlaces a redes |
-| Multimedia | Imagenes con alt text, videos, infografias |
-| Internal linking | Densidad de enlaces internos |
-| Word count depth | Longitud del contenido principal |
-| Quote-worthy statements | Frases directas y citables |
-| Semantic completeness | Cobertura de subtemas relacionados |
+| Lighthouse Agentic Browsing / WebMCP | Requiere Chromium headless propio y ejecución JS; fuera del stack actual |
+| Runtime y 20 agentes de Claude Code | Plataforma ajena (plugin de Claude Code); lo replicable son ideas, no código |
+| Auditorías de 10-15 min con 17 agentes paralelos | Modelo de producto distinto (crawl profundo) frente a consulta conversacional |
 
-**Output:** Score GEO (0-100) + recomendaciones priorizadas por impacto.
-
-**Dependencias:** `wigolo_extract` + validacion Python + `textstat`. Mismo patron que auditoria on-page (1.3).
-
-**Esfuerzo:** ~3h
-**Costo:** $0
+> Local SEO (local pack, Maps, reseñas, NAP) y backlinks **ya están cubiertos** por treg (`treg_local_pack`, `seo_local_audit`, `treg_backlinks_*`).
 
 ---
 
-### 8.4 🏆 `geo_share_of_voice` — Share of Voice en IA ✅ **COMPLETADO**
+## 📚 Referencias
 
-**Problema:** No basta con saber si te citan — hay que saber si te citan **mas que tus competidores**. El 26% de marcas tienen cero menciones en AI Overviews (Discovered Labs 2026).
-
-**Solucion:** Tool que dado un set de keywords + marca + competidores:
-- Consulta cada plataforma de IA con las keywords
-- Calcula cuantas veces aparece cada marca vs competidores
-- Genera una matriz competitiva: Share of Voice, Share of Model, sentimiento comparado
-- Identifica gaps: keywords donde la competencia es citada y tu no
-
-**Dependencias:** Construye sobre `geo_citation_check` (8.2) + `wigolo_search`.
-
-**Esfuerzo:** ~4h
-**Costo:** $0
+- **claude-seo** — plugin SEO para Claude Code, MIT: https://github.com/AgriciDaniel/claude-seo
+- **FLOW** — framework de prompts SEO, CC BY 4.0: https://github.com/AgriciDaniel/flow
+- **treg** — catálogo de tools/API pay-per-call vía MCP: https://treg.to/docs
+- Las capacidades de las fases 1.1–1.4, 2.4, 2.5, 3.x, 6.x y 7.1 adaptan **ideas y checklists** de `claude-seo` a DeepSeek + Wigolo + treg + Streamlit. No se copian archivos de skills sin atribución.
 
 ---
 
-### 8.5 📊 Dashboard GEO
+## 👤 Sobre este documento
 
-**Problema:** Las metricas GEO (citas, plataformas, scores) necesitan visualizacion persistente como el dashboard SEO actual.
-
-**Solucion:** Nueva pestana/seccion en el dashboard con:
-- Citations detectadas por plataforma (barras)
-- Share of Voice vs competidores (grafico radar)
-- Score GEO promedio de URLs analizadas
-- Evolucion temporal de citas (linea de tiempo)
-- Top keywords con mayor visibilidad en IA
-
-**Dependencias:** SQLite (persistencia de historial GEO) + Plotly (graficos). Reutiliza `kpi_row` y patrones del dashboard actual (5.1).
-
-**Esfuerzo:** ~3h
-**Costo:** $0
-
----
-
-### 8.6 🧪 Tests GEO
-
-**Solucion:** Tests para las 5 herramientas GEO siguiendo el mismo patron de la suite actual (mock HTTP, 0 dependencias de red).
-
-**Esfuerzo:** ~2h
-**Costo:** $0
----
-
-## 📋 Resumen de esfuerzo y prioridad
-
-| Fase | Feature | Prioridad | Esfuerzo | Costo | Dependencias nuevas |
-|---|---|---|---|---|---|
-| **1.1** | PageSpeed Insights | 🔴 Alta | 3-4h | $0 | ✅ Completado |
-| **1.2** | Validador sitemaps/robots | 🔴 Alta | 2h | $0 | ✅ Completado |
-| **1.3** | Auditoría on-page técnica | 🔴 Alta | 4-5h | $0 | Ninguna |
-| **2.1** | Analizador TF-IDF | 🟡 Media-Alta | 5-6h | $0 | `textstat` |
-| **2.2** | Clasificador intención | 🟡 Media-Alta | 3h | $0 | Ninguna |
-| **2.3** | Detector canibalización | 🟡 Media-Alta | 4h | $0 | Ninguna |
-| **3.1** | Rank tracking dashboard | 🟡 Media | 5h | $0 | SQLite |
-| **3.2** | Alertas SERP | 🟡 Media | 4h | ~$0.02/consulta | Ninguna |
-| **4.1** | Reportes PDF | 🔵 Media-Baja | 5h | $0 | `weasyprint`/`reportlab` |
-| **4.2** | Extensión navegador | 🔵 Media-Baja | 6-8h | $0 | FastAPI |
-| **4.3** | Exportacion Excel | 🔵 Media-Baja | 30min | $0 | ✅ Completado |
-| **4.4** | Prospector Link Building | 🔵 Media | 15min | $0 | ✅ Completado |
-| **5.1** | Dashboard KPIs en vivo | 🟡 Media | 4h | $0 | ✅ Completado |
-| **5.2** | Persistencia de sesiones | 🟡 Media | 4h | $0 | SQLite |
-| **5.3** | Comparativa multi-dominio | 🔵 Media-Baja | 4h | ~$0.03/dominio | Ninguna |
-| **5.4** | AI Overviews / SGE | 🟡 Media | 3h | $0 | ✅ Completado |
-| **6.1** | Suite de tests (52 tests) | 🔴 Alta | 1.5h | $0 | ✅ Completado |
-
-| **8.1** | Validador llms.txt | 🟢 GEO | 1.5h | $0 | ✅ Completado |
-| **8.2** | Detector citas IA (6 plataformas) | 🟢 GEO | 2h | $0 | ✅ Completado |
-| **8.3** | Auditoria contenido GEO (5 senales) | 🟢 GEO | 1.5h | $0 | ✅ Completado |
-| **8.4** | Share of Voice en IA | 🟢 GEO | 2h | $0 | ✅ Completado |
-| **8.5** | Dashboard GEO | 🟢 GEO | 3h | $0 | SQLite + Plotly |
-| **8.6** | Tests GEO | 🟢 GEO | 2h | $0 | Ninguna |
-
-**Total:** ~73-83h de desarrollo (~15h ejecutadas en GEO), $0 en herramientas (excepto consumo DataForSEO).
-
----
-
-## 🧭 Recomendación de priorización
-
-```
-Semana 1-2 (Fase 1 - SEO Técnico):
-  ├── PageSpeed Insights 🚦
-  ├── Validador sitemaps 🕸️
-  └── Auditoría on-page 🔍
-  → Cobertura estimada: 85%
-
-Semana 3-4 (Fase 2 - Contenido):
-  ├── Analizador TF-IDF 🧬
-  ├── Clasificador intención 🎯
-  └── Detector canibalización 🔗
-  → Cobertura estimada: 92%
-
-Semana 5-6 (Fase 3+4+5 - Monitoreo + Automatización + UX):
-  ├── Dashboard KPIs 📊
-  ├── Prospector link building 🔗
-  ├── Persistencia sesiones 💾
-  └── AI Overviews 🌍
-  → Cobertura estimada: 95%
-
-Semana 7-8 (Fase 4+8 - Automatizacion + GEO):
-  ├── Exportacion Excel 📤 ← ✅ Completado
-  ├── Reportes PDF 📋
-  ├── Validador llms.txt 🤖
-  └── Detector citas IA multi-plataforma 🔍
-  → SEO tecnico completo + GEO fase 1
-
-Semana 9-10 (Fase 8 - GEO profundo):
-  ├── Auditoria contenido GEO (14 senales) 📋
-  ├── Share of Voice en IA 🏆
-  ├── Dashboard GEO 📊
-  └── Tests GEO 🧪
-  → Plataforma SEO + GEO unificada
-
-Semana 11+ (Fase 4 - Automatizacion avanzada):
-  ├── Extensión navegador 📱
-  ├── Persistencia sesiones 💾
-  └── Suite de tests 🧪 ← ✅ Completado
-  → Producto maduro, profesional y diferencial en el mercado
-
----
-
-## 📐 Principios de diseño
-
-Cada feature debe cumplir:
-
-1. **Costo $0 o casi $0** — nada de SAAS de $50-100/mes
-2. **Lenguaje natural primero** — todo accesible desde el chat del agente
-3. **No duplicar** — si Wigolo o OpenSEO ya lo cubren, no reinventar
-4. **Exportable** — los datos no quedan atrapados en la UI
-5. **Testing** — cada feature nueva debe incluir tests (pytest)
+Este ROADMAP contiene **solo trabajo pendiente**. Lo implementado se documenta en `README.md`, `CHANGELOG.md` y `docs/capability_matrix.md`. Al completar un item: eliminarlo de aquí, registrarlo en CHANGELOG/README con su evidencia y actualizar la tabla de esfuerzo.

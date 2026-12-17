@@ -10,10 +10,20 @@
 | `wigolo_crawl` | Wigolo | Mapa de URLs de un sitio (BFS/DFS/sitemap) |
 | `wigolo_research` | Wigolo | Reporte sintetizado multi-fuente sobre un tema |
 | `wigolo_find_similar` | Wigolo | Páginas web temáticamente similares |
-| `openseo_research_keywords` | OpenSEO | Volumen, dificultad, CPC, competencia por keyword |
-| `openseo_domain_overview` | OpenSEO | Tráfico estimado, top keywords, posición promedio |
-| `openseo_serp_results` | OpenSEO | Top 10 SERP con titles, URLs, features |
-| `openseo_backlinks_overview` | OpenSEO | Total backlinks, ref domains, anchor texts, tipos |
+| `treg_keywords` | treg | Volumen, dificultad, CPC, competencia por keyword |
+| `treg_keyword_ideas` | treg | Ideas de keywords relacionadas |
+| `treg_domain_overview` | treg | Tráfico estimado, keywords, clics y presupuesto de anuncios |
+| `treg_serp` | treg | Top SERP con titles, URLs, snippets |
+| `treg_backlinks_summary` | treg | Total backlinks, dominios de referencia |
+| `treg_backlinks_profile` | treg | Dominios de referencia con autoridad y enlaces |
+| `treg_ai_citations` | treg | Citas reales en ChatGPT, Gemini, Copilot, Perplexity y Google AI Overviews |
+| `treg_ai_overview` | treg | AI Overview real de Google con fuentes |
+| `treg_share_of_voice` | treg | Share of Voice medido en motores de IA |
+| `seo_track_keywords` | treg + SQLite | Posicion actual del dominio por keyword y snapshot histórico |
+| `seo_rank_history` | SQLite | Historial de posiciones y delta por keyword |
+| `seo_onpage_audit` | treg + HTML + SQLite | Score on-page, 52 checks, hreflang, JSON-LD y drift vs auditoria previa |
+| `treg_local_pack` | treg | Ranking en local pack de Google (posicion, rating, resenas, telefono) |
+| `seo_local_audit` | treg + HTML | Local pack + ficha Maps + resenas + consistencia NAP |
 | `pagespeed_analyze` | Google API | Score, LCP, CLS, INP, TTFB, FCP, Speed Index |
 | `seo_validate_sitemaps` | Local (httpx) | robots.txt, sitemaps XML, conflictos |
 | `seo_ai_overview` | Local (Wigolo) | Detección de AI Overviews en SERP |
@@ -53,7 +63,7 @@
 - *"¿Google puede indexar bien mi sitio?"*
 
 ### 4. 🔑 Investigación de Keywords
-**Tools involucradas:** `openseo_research_keywords` + `openseo_serp_results` + `wigolo_search`
+**Tools involucradas:** `treg_keywords` + `treg_serp` + `wigolo_search`
 **Lo que entrega:** Volumen de búsqueda, dificultad, CPC, competencia, SERP features, quién rankea
 **Ejemplos:**
 - *"Investiga las keywords 'zapatos running Colombia'"*
@@ -63,7 +73,7 @@
 - *"Qué keywords tienen baja dificultad pero alto volumen"*
 
 ### 5. 📊 Análisis de Competidores
-**Tools involucradas:** `openseo_domain_overview` + `openseo_backlinks_overview` + `wigolo_find_similar` + `wigolo_crawl`
+**Tools involucradas:** `treg_domain_overview` + `treg_backlinks_summary` + `wigolo_find_similar` + `wigolo_crawl`
 **Lo que entrega:** Tráfico estimado, top keywords, backlinks, dominios similares
 **Ejemplos:**
 - *"Analiza el tráfico de nike.com"*
@@ -73,7 +83,7 @@
 - *"Dame el perfil completo de backlinks de example.com"*
 
 ### 6. 🔗 Prospección de Link Building
-**Tools involucradas:** `wigolo_find_similar` + `wigolo_fetch` + `wigolo_search` + `openseo_backlinks_overview`
+**Tools involucradas:** `wigolo_find_similar` + `wigolo_fetch` + `wigolo_search` + `treg_backlinks_summary`
 **Lo que entrega:** Sitios similares que aceptan guest posts, oportunidades de backlinks, perfiles de enlaces
 **Ejemplos:**
 - *"Encuentra sitios similares a databiq.com para guest posting"*
@@ -93,7 +103,7 @@
 - *"¿Qué tan bien optimizado está mi contenido?"*
 
 ### 8. 📈 Investigación de Mercado y Tendencias
-**Tools involucradas:** `wigolo_research` + `wigolo_search` + `openseo_research_keywords`
+**Tools involucradas:** `wigolo_research` + `wigolo_search` + `treg_keywords`
 **Lo que entrega:** Reporte multi-fuente con citas, tendencias, oportunidades de mercado
 **Ejemplos:**
 - *"Investigación de mercado BI en Colombia 2026"*
@@ -112,7 +122,7 @@
 - *"¿Qué fuentes cita Google AI para 'business intelligence'?"*
 
 ### 10. 🎯 Monitoreo SERP y Tracking
-**Tools involucradas:** `openseo_serp_results` + `seo_ai_overview` + `wigolo_search`
+**Tools involucradas:** `treg_serp` + `seo_ai_overview` + `wigolo_search`
 **Lo que entrega:** Posiciones, cambios en SERP, detección de nuevos competidores
 **Ejemplos:**
 - *"¿Quién está en el top 10 para 'data science Colombia'?"*

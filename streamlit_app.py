@@ -3,7 +3,7 @@ SEO Agent — Interfaz principal con Streamlit.
 
 Agente virtual SEO profesional que combina:
   - Wigolo MCP (investigacion web gratuita e ilimitada)
-  - OpenSEO MCP (datos SEO estructurados via DataForSEO)
+  - treg MCP (datos SEO medidos, pay-per-call, opcional)
   - DeepSeek (orquestador LLM)
 
 Uso:
@@ -25,13 +25,17 @@ from datetime import datetime
 sys.path.insert(0, str(Path(__file__).parent))
 
 from src.agent.orchestrator import SEOAgent
-from src.mcp.clients import (
-    OpenSEOClient,
-    WigoloClient,
-    openseo_session,
-    wigolo_session,
+from src.mcp.clients import WigoloClient, wigolo_session
+from src.mcp.treg import TregClient, treg_session
+from src.utils.config import config
+from src.ui.business_impact import build_impact_model
+from src.ui.components import (
+    build_report_metadata,
+    tool_call_status,
+    export_to_excel,
+    export_to_pdf,
 )
-from src.ui.components import tool_call_status, export_to_excel
+from src.ui.report_builder import append_cost_section, build_snippet_review
 
 logging.basicConfig(level=logging.INFO)
 # Silencia logs ruidosos del SDK MCP durante limpieza
@@ -151,15 +155,23 @@ def _init_session_state() -> None:
         "agent": None,           # Instancia de SEOAgent
         "mcp_status": {          # Estado de cada MCP
             "wigolo": "disconnected",
-            "openseo": "disconnected",
+            "treg": "disconnected",
         },
+        "treg_balance": None,    # Saldo prepago treg (si conecta)
         "seo_stats": {           # Dashboard KPIs
             "keywords": [],
             "domains": [],
             "serps": [],
             "pagespeed": [],
             "tool_count": 0,
+            "cost_usd": 0.0,
         },
+        "last_report": "",       # Ultimo informe completo del agente
+        "last_report_meta": {"tools_log": []},  # Tools/fuentes/costo del ultimo informe
+        "last_query": "",        # Ultima consulta del usuario
+        "biz_sessions": 0.0,     # Sesiones organicas/mes (impacto economico)
+        "biz_conversion": 0.0,   # Tasa de conversion (%)
+        "biz_aov": 0.0,          # Ticket promedio / valor por conversion (USD)
     }
     for key, default in defaults.items():
         if key not in st.session_state:
@@ -186,15 +198,29 @@ def _extract_seo_stats() -> None:
         except Exception:
             continue
 
-        if name == "openseo_research_keywords":
+        if name == "treg_keywords":
             keywords.update(args.get("keywords", []))
-        elif name == "openseo_domain_overview":
+        elif name == "treg_domain_overview":
             if args.get("domain"):
                 domains.add(args["domain"])
-        elif name == "openseo_serp_results":
-            for q in args.get("queries", []):
-                if isinstance(q, dict) and q.get("keyword"):
-                    serps.add(q["keyword"])
+        elif name == "treg_serp":
+            if args.get("keyword"):
+                serps.add(args["keyword"])
+        elif name in ("treg_ai_overview",):
+            if args.get("keyword"):
+                keywords.add(args["keyword"])
+        elif name in ("treg_ai_citations", "treg_share_of_voice"):
+            keywords.update(args.get("keywords", []) or [])
+        elif name == "seo_track_keywords":
+            keywords.update(args.get("keywords", []) or [])
+        elif name == "seo_onpage_audit":
+            if args.get("url"):
+                domains.add(args["url"])
+        elif name == "seo_local_audit":
+            if args.get("keyword"):
+                keywords.add(args["keyword"])
+            if args.get("website"):
+                domains.add(args["website"])
         elif name == "wigolo_search":
             q = args.get("query", "")
             if isinstance(q, str):
@@ -208,12 +234,15 @@ def _extract_seo_stats() -> None:
             ps = {"url": args.get("url", ""), "strategy": args.get("strategy", "mobile")}
             pagespeed.append(ps)
 
+    cost_usd = sum(float(tc.get("cost_usd") or 0) for tc in agent.tool_calls_log)
+
     st.session_state.seo_stats = {
         "keywords": sorted(keywords),
         "domains": sorted(domains),
         "serps": sorted(serps),
         "pagespeed": pagespeed[-5:],
         "tool_count": tool_count,
+        "cost_usd": round(cost_usd, 6),
     }
 
 
@@ -226,7 +255,7 @@ _init_session_state()
 
 async def _close_mcp_sessions() -> None:
     """Cierra sesiones MCP previas si existen (evita leaks en re-runs)."""
-    for ctx_key, sess_key in [("_wigolo_ctx", "_wigolo_sess"), ("_openseo_ctx", "_openseo_sess")]:
+    for ctx_key, sess_key in [("_wigolo_ctx", "_wigolo_sess"), ("_treg_ctx", "_treg_sess")]:
         ctx = st.session_state.pop(ctx_key, None)
         sess = st.session_state.pop(sess_key, None)
         if ctx is not None:
@@ -236,13 +265,12 @@ async def _close_mcp_sessions() -> None:
                 pass  # ignora errores de limpieza — el proceso hijo ya murio
 
 
-async def _connect_mcp() -> tuple[WigoloClient, OpenSEOClient] | None:
-    """Conecta a ambos servidores MCP y devuelve los clientes."""
+async def _connect_mcp() -> tuple[WigoloClient, TregClient | None] | None:
+    """Conecta a Wigolo (obligatorio) y treg (opcional) y devuelve los clientes."""
     # Cierra sesiones previas primero
     await _close_mcp_sessions()
 
     wigolo_ctx = wigolo_session()
-    openseo_ctx = openseo_session()
 
     try:
         wigolo_sess = await wigolo_ctx.__aenter__()
@@ -251,24 +279,35 @@ async def _connect_mcp() -> tuple[WigoloClient, OpenSEOClient] | None:
         st.session_state.mcp_status["wigolo"] = f"error: {exc}"
         return None
 
-    try:
-        openseo_sess = await openseo_ctx.__aenter__()
-        st.session_state.mcp_status["openseo"] = "connected"
-    except Exception as exc:
-        st.session_state.mcp_status["openseo"] = f"error: {exc}"
-        # Wigolo solo sigue funcionando — OpenSEO es opcional
-        openseo_sess = None
+    treg_ctx = None
+    treg_sess = None
+    if config.treg.enabled:
+        treg_ctx = treg_session()
+        try:
+            treg_sess = await treg_ctx.__aenter__()
+            st.session_state.mcp_status["treg"] = "connected"
+        except Exception as exc:
+            st.session_state.mcp_status["treg"] = f"error: {exc}"
+            treg_ctx = None
+    else:
+        st.session_state.mcp_status["treg"] = "not_configured"
 
     wigolo = WigoloClient(wigolo_sess)
-    openseo = OpenSEOClient(openseo_sess) if openseo_sess else None
+    treg = TregClient(treg_sess) if treg_sess else None
+
+    if treg is not None:
+        try:
+            st.session_state.treg_balance = await treg.balance()
+        except Exception:
+            st.session_state.treg_balance = None
 
     # Guarda las sesiones para cerrarlas despues
     st.session_state._wigolo_ctx = wigolo_ctx
-    st.session_state._openseo_ctx = openseo_ctx
+    st.session_state._treg_ctx = treg_ctx
     st.session_state._wigolo_sess = wigolo_sess
-    st.session_state._openseo_sess = openseo_sess
+    st.session_state._treg_sess = treg_sess
 
-    return wigolo, openseo
+    return wigolo, treg
 
 
 def _run_async_connect() -> None:
@@ -289,21 +328,21 @@ def _run_async_connect() -> None:
         st.error("No se pudo conectar a Wigolo. ¿Esta instalado? Ejecuta: npx wigolo doctor")
         return
 
-    wigolo_client, openseo_client = result
+    wigolo_client, treg_client = result
 
-    if openseo_client is None:
-        st.warning(
-            "OpenSEO no esta disponible (Docker no corriendo?). "
-            "El agente funcionara solo con Wigolo — sin datos estructurados de keywords/backlinks."
-        )
-        # Crea un dummy OpenSEO client que devuelve errores descriptivos
-        class _DummyOpenSEO:
-            """Captura cualquier llamada a tool de OpenSEO y devuelve error."""
-            async def __getattr__(self, name):
-                return lambda **kw: {"error": f"OpenSEO no disponible ({name})."}
-        openseo_client = _DummyOpenSEO()
+    if treg_client is None:
+        if config.treg.enabled:
+            st.warning(
+                "treg no esta disponible. El agente funcionara solo con Wigolo — "
+                "sin datos SEO medidos (keywords, backlinks, SERP)."
+            )
+        else:
+            st.info(
+                "treg no configurado (TREG_MCP_URL o TREG_MCP_COMMAND). "
+                "El agente usara solo Wigolo."
+            )
 
-    agent = SEOAgent(wigolo_client, openseo_client)
+    agent = SEOAgent(wigolo_client, treg_client)
     st.session_state.agent = agent
     st.session_state.agent_ready = True
 
@@ -378,6 +417,20 @@ CAPABILITY_CATEGORIES: list[dict] = [
             "¿Qué tan optimizado está el contenido de mi blog?",
         ],
     },
+    {
+        "icon": "🤖",
+        "title": "GEO — Visibilidad en IA",
+        "examples": [
+            "¿Mi marca es citada por ChatGPT y Perplexity?",
+            "Valida el llms.txt de mi sitio",
+            "Audita mi página para visibilidad en IA",
+            "Compara mi marca vs competidores en plataformas de IA",
+            "¿Stripe es citado por Google AI Overviews?",
+            "¿Qué tan visible es mi contenido para DeepSeek y Gemini?",
+            "Audita nike.com para GEO y dime su score",
+            "Compara Anthropic vs OpenAI en IA — Share of Voice",
+        ],
+    },
 ]
 
 
@@ -425,17 +478,19 @@ def _render_sidebar() -> None:
             '>S</div>
             <div>
                 <div style='font-weight:700;font-size:1.1rem;line-height:1.2'>Wiseo</div>
-                <div style='font-size:0.7rem;color:#888;'>v0.3 &middot; DeepSeek + Wigolo</div>
+                <div style='font-size:0.7rem;color:#888;'>v0.10 &middot; DeepSeek + Wigolo + treg</div>
             </div>
         </div>
         """, unsafe_allow_html=True)
 
         # ── Navegacion ──
-        col1, col2 = st.columns(2)
+        col1, col2, col3 = st.columns(3)
         with col1:
             st.page_link("streamlit_app.py", label="💬 Chat", use_container_width=True)
         with col2:
             st.page_link("pages/dashboard.py", label="📊 Dashboard", use_container_width=True)
+        with col3:
+            st.page_link("pages/informe.py", label="📄 Informe", use_container_width=True)
 
         st.divider()
 
@@ -443,13 +498,15 @@ def _render_sidebar() -> None:
         st.markdown("##### 🔌 Conexiones")
 
         w_status = st.session_state.mcp_status.get("wigolo", "disconnected")
-        o_status = st.session_state.mcp_status.get("openseo", "disconnected")
+        t_status = st.session_state.mcp_status.get("treg", "disconnected")
 
         def _status_tag(name: str, status: str, ok_color: str, ko_color: str) -> None:
             ok = status == "connected"
             bg = ok_color if ok else ko_color
             icon = "●" if ok else "○"
-            label = "Conectado" if ok else "No disponible"
+            label = "Conectado" if ok else (
+                "Sin configurar" if status == "not_configured" else "No disponible"
+            )
             st.markdown(
                 f"<div style='display:flex;align-items:center;gap:8px;margin:4px 0'>"
                 f"  <span style='color:{bg};font-size:12px'>{icon}</span>"
@@ -461,7 +518,45 @@ def _render_sidebar() -> None:
             )
 
         _status_tag("Wigolo", w_status, "#00CC66", "#FF4B4B")
-        _status_tag("OpenSEO", o_status, "#00CC66", "#FFA500")
+        _status_tag("treg", t_status, "#00CC66", "#FFA500")
+
+        balance = st.session_state.get("treg_balance") or {}
+        balance_usd = balance.get("balance_usd") if isinstance(balance, dict) else None
+        if t_status == "connected" and isinstance(balance_usd, (int, float)):
+            st.markdown(
+                f"<div style='font-size:0.75rem;color:#888;margin-left:16px'>"
+                f"Saldo treg: ${balance_usd:.2f} &middot; tope "
+                f"${config.treg.max_cost_usd:.2f}/consulta</div>",
+                unsafe_allow_html=True,
+            )
+
+        st.divider()
+
+        # ── Datos del negocio para cuantificacion economica ──
+        with st.expander("💰 Datos del negocio (impacto $)", expanded=False):
+            st.caption(
+                "Opcional. Con estos datos el Excel/PDF estima la oportunidad "
+                "económica mensual/anual con supuestos conservadores visibles."
+            )
+            st.number_input(
+                "Sesiones orgánicas / mes",
+                min_value=0.0,
+                step=100.0,
+                key="biz_sessions",
+            )
+            st.number_input(
+                "Tasa de conversión (%)",
+                min_value=0.0,
+                max_value=100.0,
+                step=0.1,
+                key="biz_conversion",
+            )
+            st.number_input(
+                "Ticket promedio / valor por conversión (USD)",
+                min_value=0.0,
+                step=10.0,
+                key="biz_aov",
+            )
 
         st.divider()
 
@@ -471,23 +566,24 @@ def _render_sidebar() -> None:
             if st.session_state.agent:
                 st.session_state.agent.reset()
             st.session_state.messages = []
+            st.session_state.last_report = ""
+            st.session_state.last_query = ""
+            st.session_state.last_report_meta = {"tools_log": []}
             st.rerun()
 
         # ── Información ──
         with st.expander("ℹ️  Acerca de"):
             st.markdown(f"""
             <div style='font-size:0.8rem;line-height:1.6'>
-                <b>Wiseo</b> — v0.3<br>
+                <b>Wiseo</b> — v0.10<br>
                 Agente virtual SEO con lenguaje natural.<br><br>
                 <b>Stack:</b>
                 <ul style='margin:0;padding-left:16px'>
                     <li>🧠 DeepSeek V4 Flash</li>
                     <li>🔍 Wigolo (web intelligence)</li>
-                    <li>📊 OpenSEO (datos SEO)</li>
+                    <li>📊 treg (datos SEO medidos, opcional)</li>
                     <li>🎨 Streamlit</li>
                 </ul>
-                <br>
-                <a href='https://github.com/every-app/open-seo' target='_blank'>Ver en GitHub →</a>
                 <br><br>
                 <span style='color:#888;font-size:0.7rem'>
                     Sesión iniciada: {datetime.now().strftime("%H:%M")}
@@ -531,6 +627,9 @@ def _render_chat() -> None:
     with st.chat_message("user"):
         st.markdown(prompt)
 
+    agent = st.session_state.agent
+    log_start = len(agent.tool_calls_log) if agent else 0
+
     # Llamar al agente con streaming (usa el event loop persistente)
     with st.chat_message("assistant"):
         try:
@@ -542,18 +641,123 @@ def _render_chat() -> None:
             response = f"❌ Error: {exc}"
             logger.exception("Agent error")
 
-        # ── Boton de exportacion a Excel ──
+        tools_log = (
+            st.session_state.agent.tool_calls_log[log_start:]
+            if st.session_state.agent is not None
+            else []
+        )
+        business_context = {
+            "monthly_organic_sessions": st.session_state.get("biz_sessions", 0.0),
+            "conversion_rate_pct": st.session_state.get("biz_conversion", 0.0),
+            "avg_order_value": st.session_state.get("biz_aov", 0.0),
+        }
         if response and not response.startswith("❌"):
-            xlsx = export_to_excel(response, prompt)
-            st.download_button(
-                "📥 Descargar analisis (Excel)",
-                xlsx,
-                file_name=f"seo_{datetime.now():%Y%m%d_%H%M}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            response = append_cost_section(response, tools_log)
+
+        # ── Guardar ultimo informe para la pagina /informe ──
+        st.session_state.last_report = response
+        st.session_state.last_query = prompt
+        st.session_state.messages.append(
+            {"role": "assistant", "content": response}
+        )
+        st.session_state.last_report_meta = {
+            "tools_log": tools_log,
+            "business_context": business_context,
+        }
+
+        # ── Informe completo directamente en el chat ──
+        if response and not response.startswith("❌"):
+            st.markdown(response)
+
+            snippet_review = build_snippet_review(response, tools_log)
+            if snippet_review.get("snippets"):
+                counts = snippet_review["summary"]
+                needs_review = bool(
+                    counts["invalid"]
+                    or counts["review"]
+                    or counts["with_placeholders"]
+                )
+                with st.expander(
+                    "🧩 Revisión automática de snippets",
+                    expanded=needs_review,
+                ):
+                    st.caption(
+                        f"{counts['total']} snippets · {counts['invalid']} inválidos · "
+                        f"{counts['review']} con advertencias · "
+                        f"{counts['with_placeholders']} con placeholders"
+                    )
+                    for warning in snippet_review.get("warnings") or []:
+                        st.warning(warning)
+                    st.dataframe(
+                        snippet_review["snippets"],
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+
+            impact = build_impact_model(tools_log, business_context)
+            with st.expander(
+                "💰 Cuantificación económica (estimación)",
+                expanded=bool(impact.get("available")),
+            ):
+                if impact.get("available"):
+                    st.metric(
+                        "Oportunidad mensual estimada",
+                        f"${impact['monthly_revenue_opportunity']:,.2f} USD",
+                    )
+                    st.metric(
+                        "Oportunidad anual estimada",
+                        f"${impact['annual_revenue_opportunity']:,.2f} USD",
+                    )
+                    st.caption(impact["assumptions"])
+                    if impact.get("levers"):
+                        st.dataframe(
+                            impact["levers"],
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                else:
+                    st.caption(
+                        "Pendiente de datos del negocio en la barra lateral. Falta: "
+                        + ", ".join(impact.get("missing") or [])
+                    )
+
+            meta = build_report_metadata(tools_log)
+            st.caption(
+                f"Costo treg de esta consulta: ${meta['costo_usd']:.6f} USD · "
+                f"{meta['total_tools']} herramientas ejecutadas"
             )
 
-    st.session_state.messages.append({"role": "assistant", "content": response})
-    _extract_seo_stats()
+        # ── Botones de descarga ──
+        if response and not response.startswith("❌"):
+            col_xlsx, col_pdf = st.columns(2)
+            with col_xlsx:
+                xlsx = export_to_excel(
+                    response,
+                    prompt,
+                    tools_log=tools_log,
+                    business_context=business_context,
+                )
+                st.download_button(
+                    "📥 Excel",
+                    xlsx,
+                    file_name=f"seo_{datetime.now():%Y%m%d_%H%M}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                )
+            with col_pdf:
+                pdf = export_to_pdf(
+                    response,
+                    prompt,
+                    tools_log=tools_log,
+                    business_context=business_context,
+                )
+                st.download_button(
+                    "📕 PDF",
+                    pdf,
+                    file_name=f"seo_{datetime.now():%Y%m%d_%H%M}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                )
 
 
 async def _stream_agent_response(prompt: str) -> str:
@@ -576,10 +780,12 @@ async def _stream_agent_response(prompt: str) -> str:
                 seen += len(new_tools)
 
             full_response += chunk
-            placeholder.markdown(full_response + "▌")
+            placeholder.markdown(full_response[-1500:] + "▌")
 
-        status.update(label="✅ Análisis completo", state="complete")
-        placeholder.markdown(full_response)
+        status.update(
+            label="✅ Análisis completo", state="complete", expanded=False
+        )
+        placeholder.empty()
         return full_response
 
 
@@ -594,7 +800,7 @@ def main() -> None:
 
     st.title("🔍 Wiseo")
     st.caption(
-        "Tu agente virtual de SEO — potenciado por DeepSeek, Wigolo y OpenSEO"
+        "Tu agente virtual de SEO — potenciado por DeepSeek, Wigolo y treg"
     )
 
     # Conectar MCP al iniciar

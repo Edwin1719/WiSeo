@@ -6,6 +6,11 @@ Cards de metricas, tablas de keywords, visualizaciones de datos SEO.
 
 from __future__ import annotations
 
+import json
+import re
+from datetime import datetime
+from typing import Any
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -298,10 +303,20 @@ def tool_call_status(tool_name: str, args: str = "", status: str = "running") ->
         "wigolo_extract": f"Extrayendo: {args}",
         "wigolo_crawl": f"Crawleando: {args}",
         "wigolo_research": f"Investigando: {args}",
-        "openseo_research_keywords": f"Keywords: {args}",
-        "openseo_domain_overview": f"Dominio: {args}",
-        "openseo_serp_results": f"SERP: {args}",
-        "openseo_backlinks_overview": f"Backlinks: {args}",
+        "treg_keywords": f"Keywords (treg): {args}",
+        "treg_keyword_ideas": f"Ideas de keywords (treg): {args}",
+        "treg_domain_overview": f"Dominio (treg): {args}",
+        "treg_serp": f"SERP (treg): {args}",
+        "treg_backlinks_summary": f"Backlinks (treg): {args}",
+        "treg_backlinks_profile": f"Dominios de referencia (treg): {args}",
+        "treg_ai_citations": f"Citas en motores de IA (medido): {args}",
+        "treg_ai_overview": f"AI Overview real (medido): {args}",
+        "treg_share_of_voice": f"Share of Voice en IA (medido): {args}",
+        "treg_local_pack": f"Local pack (treg): {args}",
+        "seo_track_keywords": f"Rastreando keywords: {args}",
+        "seo_rank_history": f"Historial de ranking: {args}",
+        "seo_onpage_audit": f"Auditoria on-page: {args}",
+        "seo_local_audit": f"Auditoria SEO local: {args}",
         "pagespeed_analyze": f"PageSpeed: {args}",
     }.get(tool_name, f"{tool_name}: {args}")
 
@@ -361,21 +376,435 @@ def pagespeed_card(data: dict) -> None:
 
 
 # ============================================================
+# Report Metadata — metodologia, fuentes y costo
+# ============================================================
+
+REPORT_METHODOLOGY = (
+    "Wigolo se usa para investigacion web, lectura y analisis cualitativo (gratuito). "
+    "treg se usa para datos medidos con costo por llamada (volumen, backlinks, SERP, "
+    "GEO en motores de IA, local y auditoria on-page); el costo real de cada tool se "
+    "registra por separado. Google PageSpeed Insights mide rendimiento. Los snapshots "
+    "y el historial de ranking viven en SQLite local (data/wiseo.db). Los resultados "
+    "marcados como 'measured' provienen de motores/proveedores reales; las estimaciones "
+    "basadas en busqueda web se etiquetan como tales. Los datos tienen fecha de consulta "
+    "y pueden variar con el tiempo."
+)
+
+_ARG_KEYS = (
+    "url",
+    "domain",
+    "keyword",
+    "keywords",
+    "brand",
+    "competitors",
+    "business",
+    "website",
+    "location",
+    "query",
+    "project",
+    "place_id",
+)
+
+_URL_RE = re.compile(r'https?://[^\s"\'\],;]+')
+
+
+def _summarize_args(arguments: Any) -> str:
+    try:
+        args = (
+            json.loads(arguments)
+            if isinstance(arguments, str)
+            else (arguments or {})
+        )
+    except Exception:
+        return str(arguments)[:180]
+    if not isinstance(args, dict):
+        return str(args)[:180]
+    parts: list[str] = []
+    for key in _ARG_KEYS:
+        if key in args and args[key] not in (None, "", []):
+            value = args[key]
+            if isinstance(value, list):
+                value = ", ".join(str(v) for v in value)
+            parts.append(f"{key}={value}")
+    if not parts:
+        parts = [f"{k}={v}" for k, v in list(args.items())[:3]]
+    return "; ".join(parts)[:200]
+
+
+def build_report_metadata(
+    tools_log: list[dict[str, Any]] | None = None,
+    cost_usd: float | None = None,
+) -> dict[str, Any]:
+    """Construye metodologia, fuentes, herramientas y costo del informe."""
+    tools: list[dict[str, Any]] = []
+    sources: list[str] = []
+    total = 0.0
+
+    for tc in tools_log or []:
+        if not isinstance(tc, dict):
+            continue
+        name = str(tc.get("name") or "")
+        try:
+            cost = float(tc.get("cost_usd") or 0.0)
+        except (TypeError, ValueError):
+            cost = 0.0
+        total += cost
+        arg_summary = _summarize_args(tc.get("arguments"))
+        tools.append(
+            {
+                "herramienta": name,
+                "argumentos": arg_summary,
+                "costo_usd": round(cost, 6),
+            }
+        )
+        raw_args = str(tc.get("arguments") or "")
+        for url in _URL_RE.findall(raw_args):
+            url = url.rstrip(".,;)")
+            if url not in sources:
+                sources.append(url)
+        logged_sources = tc.get("sources")
+        if isinstance(logged_sources, list):
+            for src in logged_sources:
+                if (
+                    isinstance(src, str)
+                    and src.startswith("http")
+                    and src not in sources
+                ):
+                    sources.append(src)
+
+    if cost_usd is not None:
+        try:
+            total = float(cost_usd)
+        except (TypeError, ValueError):
+            pass
+
+    return {
+        "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "herramientas": tools,
+        "total_tools": len(tools),
+        "costo_usd": round(total, 6),
+        "fuentes": sources[:30],
+        "metodologia": REPORT_METHODOLOGY,
+    }
+
+
+# ============================================================
 # Excel Export
 # ============================================================
 
-def export_to_excel(response: str, query: str = "") -> bytes:
-    """Envuelve el analisis del agente en un Excel con metadata."""
+def export_to_excel(
+    response: str,
+    query: str = "",
+    tools_log: list[dict[str, Any]] | None = None,
+    cost_usd: float | None = None,
+    business_context: dict[str, Any] | None = None,
+) -> bytes:
+    """Genera Excel estructurado: resumen ejecutivo, hojas por área y metodologia."""
     import io
-    from datetime import datetime
 
-    import pandas as pd
+    from openpyxl.styles import Alignment
+    from openpyxl.utils import get_column_letter
+
+    from src.ui.report_builder import build_report_sheets
+
+    sheets = build_report_sheets(
+        response, query, tools_log, cost_usd, business_context=business_context
+    )
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        pd.DataFrame([{
-            "Fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "Consulta": query,
-            "Analisis": response,
-        }]).to_excel(writer, sheet_name="Analisis SEO", index=False)
+        for sheet_name, frame in sheets.items():
+            frame.to_excel(writer, sheet_name=sheet_name[:31], index=False)
+
+        for sheet_name, sheet in writer.sheets.items():
+            for col_idx, column_cells in enumerate(sheet.columns, start=1):
+                header = column_cells[0].value if column_cells else ""
+                max_len = max(
+                    [len(str(header or ""))]
+                    + [len(str(c.value or "")) for c in list(column_cells[1:])[:200]]
+                )
+                width = min(max(12, max_len + 2), 110)
+                sheet.column_dimensions[get_column_letter(col_idx)].width = width
+                for row in sheet.iter_rows(min_row=2):
+                    for cell in row:
+                        cell.alignment = Alignment(wrap_text=True, vertical="top")
+    return buf.getvalue()
+
+
+# ============================================================
+# PDF Export
+# ============================================================
+
+def export_to_pdf(
+    response: str,
+    query: str = "",
+    url: str = "",
+    tools_log: list[dict[str, Any]] | None = None,
+    cost_usd: float | None = None,
+    business_context: dict[str, Any] | None = None,
+) -> bytes:
+    """Genera un PDF profesional desde el markdown del agente usando fpdf2 + fuente Unicode."""
+    import io
+
+    from fpdf import FPDF
+
+    now = datetime.now()
+    meta = build_report_metadata(tools_log, cost_usd)
+
+    # ── Fuentes Unicode del sistema (Windows) ──
+    _FONT_DIR = "C:/Windows/Fonts"
+
+    pdf = FPDF()
+    pdf.add_font("UI", "", f"{_FONT_DIR}/segoeui.ttf", uni=True)
+    pdf.add_font("UI", "B", f"{_FONT_DIR}/segoeuib.ttf", uni=True)
+    pdf.add_font("UI", "I", f"{_FONT_DIR}/segoeuii.ttf", uni=True)
+    pdf.set_auto_page_break(auto=True, margin=20)
+
+    # ── Colores corporativos ──
+    BLUE = (0, 102, 255)
+    DARK = (42, 42, 42)
+    GRAY = (136, 136, 136)
+    LIGHT_BG = (240, 246, 255)
+
+    # ── Helpers ──
+    def _write_header() -> None:
+        pdf.set_font("UI", "B", 18)
+        pdf.set_text_color(*BLUE)
+        pdf.cell(0, 10, "Wiseo", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("UI", "", 9)
+        pdf.set_text_color(*GRAY)
+        pdf.cell(0, 5, "Informe de Analisis SEO + GEO", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(3)
+
+    def _write_meta() -> None:
+        pdf.set_font("UI", "", 8)
+        pdf.set_text_color(*GRAY)
+        pdf.cell(0, 4, f"Fecha: {now:%Y-%m-%d %H:%M}", new_x="LMARGIN", new_y="NEXT")
+        if url:
+            pdf.cell(0, 4, f"URL analizada: {url}", new_x="LMARGIN", new_y="NEXT")
+        if query:
+            pdf.multi_cell(0, 4, f"Consulta: {query}")
+        pdf.cell(
+            0,
+            4,
+            f"Costo treg registrado: ${meta['costo_usd']:.4f} USD",
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
+        pdf.ln(5)
+        # Linea separadora
+        pdf.set_draw_color(*BLUE)
+        pdf.set_line_width(0.3)
+        pdf.line(pdf.l_margin, pdf.get_y(), pdf.w - pdf.r_margin, pdf.get_y())
+        pdf.ln(5)
+
+    def _section_title(title: str) -> None:
+        pdf.set_font("UI", "B", 13)
+        pdf.set_fill_color(*LIGHT_BG)
+        pdf.set_text_color(*BLUE)
+        pdf.cell(0, 9, f"  {title}", fill=True, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(3)
+
+    def _sub_title(text: str) -> None:
+        pdf.set_font("UI", "B", 10.5)
+        pdf.set_text_color(*DARK)
+        pdf.cell(0, 7, text, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+
+    def _body(text: str) -> None:
+        pdf.set_font("UI", "", 9)
+        pdf.set_text_color(*DARK)
+        pdf.multi_cell(0, 5, text, new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(1)
+
+    def _bold_line(text: str) -> None:
+        pdf.set_font("UI", "B", 9)
+        pdf.set_text_color(*DARK)
+        pdf.multi_cell(0, 5, text)
+        pdf.ln(1)
+
+    def _bullet(text: str) -> None:
+        pdf.set_font("UI", "", 9)
+        pdf.set_text_color(60, 60, 60)
+        x0 = pdf.get_x()
+        pdf.cell(5, 5, "•")
+        pdf.multi_cell(pdf.w - pdf.l_margin - pdf.r_margin - 5, 5, text)
+        pdf.set_x(x0)
+
+
+    def _render_line(line: str) -> None:
+        """Renderiza una linea de markdown con su formato correspondiente."""
+        stripped = line.strip()
+        if not stripped:
+            pdf.ln(2)
+            return
+
+        # Tablas markdown: saltar lineas de formato |---|----|
+        if re.match(r"^\|[\s\-:|]+\|$", stripped):
+            return
+
+        # Bullet list
+        if re.match(r"^[\-\*\+]\s", stripped):
+            _bullet(stripped[2:])
+            return
+
+        # Lista numerada
+        m = re.match(r"^\d+[\.\)]\s+", stripped)
+        if m:
+            _bullet(stripped[m.end():])
+            return
+
+        # Limpiar markdown inline
+        text = stripped
+        # Negrita
+        text = re.sub(r"\*\*(.+?)\*\*", lambda m: m.group(1), text)
+        # Italica
+        text = re.sub(r"\*(.+?)\*", lambda m: m.group(1), text)
+        # Codigo inline
+        text = re.sub(r"`(.+?)`", lambda m: m.group(1), text)
+
+        # Detectar si es una linea que empieza con bold (ej: **Mobile:** score 72)
+        if stripped.startswith("**") and "**" in stripped[2:]:
+            _bold_line(re.sub(r"\*\*", "", stripped))
+            return
+
+        _body(text)
+
+    # ── Pagina ──
+    pdf.add_page()
+    _write_header()
+    _write_meta()
+
+    # ── Resumen ejecutivo ──
+    from src.ui.report_builder import build_executive_summary
+
+    summary = build_executive_summary(
+        response, tools_log, business_context=business_context
+    )
+    if summary["metrics"]:
+        _section_title("Resumen ejecutivo")
+        for metric in summary["metrics"]:
+            _bullet(
+                f"{metric['Indicador']}: {metric['Valor']} "
+                f"({metric['Detalle']})"
+            )
+        pdf.ln(2)
+    if summary["findings"]:
+        _sub_title("Hallazgos clave")
+        for finding in summary["findings"]:
+            _bullet(finding)
+        pdf.ln(2)
+
+    impact = summary.get("impact") or {}
+    if impact.get("available"):
+        _section_title("Cuantificación económica")
+        _bullet(
+            f"Oportunidad mensual estimada: ${impact['monthly_revenue_opportunity']:,.2f} USD "
+            f"· anual ${impact['annual_revenue_opportunity']:,.2f} USD"
+        )
+        _bullet(
+            f"Uplift conservador aplicado: {impact['total_uplift_pct']}% "
+            f"({impact['monthly_sessions_uplift']} sesiones/mes adicionales)"
+        )
+        for lever in impact.get("levers") or []:
+            _bullet(
+                f"{lever['Palanca']}: ${lever['Ingresos/mes (USD)']:,.2f}/mes "
+                f"({lever['Señal medida']} · uplift {lever['Uplift %']}%)"
+            )
+        _body(impact["assumptions"])
+    elif impact:
+        _section_title("Cuantificación económica")
+        _body(
+            "Pendiente de datos del negocio: "
+            + ", ".join(impact.get("missing") or [])
+            + ". Configura sesiones orgánicas, conversión y ticket en la barra lateral."
+        )
+    pdf.ln(2)
+
+    snippet_review = summary.get("snippets") or {}
+    if snippet_review.get("snippets"):
+        _section_title("Revisión de snippets")
+        for warning in snippet_review.get("warnings") or []:
+            _bullet(warning)
+        for item in snippet_review.get("snippets") or []:
+            detail = (
+                f"{item.get('Sección') or 'Snippet'} · {item.get('Tipo')} · "
+                f"estado: {item.get('Estado')}"
+            )
+            if item.get("Placeholders"):
+                detail += f" · placeholders: {item['Placeholders'][:120]}"
+            if item.get("URLs bloqueadas"):
+                detail += f" · URL bloqueada: {item['URLs bloqueadas'][:120]}"
+            if item.get("Advertencias"):
+                detail += f" · {item['Advertencias'][:240]}"
+            _bullet(detail)
+        pdf.ln(2)
+
+    # ── Render contenido ──
+    for block in response.split("\n\n"):
+        block = block.strip()
+        if not block:
+            continue
+
+        lines = block.split("\n")
+        first = lines[0].strip()
+        rest = lines[1:]
+
+        # Detectar tipo de bloque
+        if re.match(r"^[═╔╗╚╝║╠╣╦╩╬]+", first):
+            # Header de seccion estilo "═══ TITULO ═══"
+            title = first.strip(" ═╔╗╚╝║╠╣╦╩╬=").strip()
+            if title:
+                _section_title(title)
+            continue
+
+        if first.startswith("## "):
+            _section_title(first[3:].strip())
+            for line in rest:
+                _render_line(line)
+            continue
+
+        if first.startswith("### "):
+            _sub_title(first[4:].strip())
+            for line in rest:
+                _render_line(line)
+            continue
+
+        if first.startswith("#### "):
+            _sub_title(first[5:].strip())
+            for line in rest:
+                _render_line(line)
+            continue
+
+        # Bloque completo
+        for line in lines:
+            _render_line(line)
+
+    # ── Metodología y fuentes ──
+    _section_title("Metodología y fuentes")
+    _body(meta["metodologia"])
+    pdf.ln(2)
+    pdf.set_font("UI", "B", 9)
+    pdf.set_text_color(*DARK)
+    pdf.cell(
+        0,
+        5,
+        f"Costo total registrado: ${meta['costo_usd']:.4f} USD",
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    if meta["herramientas"]:
+        _sub_title("Herramientas ejecutadas")
+        for item in meta["herramientas"]:
+            _bullet(
+                f"{item['herramienta']}: {item['argumentos']} "
+                f"(${item['costo_usd']:.4f})"
+            )
+    if meta["fuentes"]:
+        _sub_title("URLs fuente")
+        for source in meta["fuentes"]:
+            _bullet(source)
+
+    buf = io.BytesIO()
+    pdf.output(buf)
     return buf.getvalue()

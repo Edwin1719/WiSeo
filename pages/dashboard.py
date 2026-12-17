@@ -13,6 +13,15 @@ st.set_page_config(
     layout="wide",
 )
 
+# ── Navegacion ──
+col1, col2, col3 = st.columns(3)
+with col1:
+    st.page_link("streamlit_app.py", label="💬 Chat", use_container_width=True)
+with col2:
+    st.page_link("pages/dashboard.py", label="📊 Dashboard", use_container_width=True, disabled=True)
+with col3:
+    st.page_link("pages/informe.py", label="📄 Informe", use_container_width=True)
+
 # ── Leer datos desde session_state ──
 stats = st.session_state.get("seo_stats", {})
 keywords = stats.get("keywords", [])
@@ -20,6 +29,7 @@ domains = stats.get("domains", [])
 serps = stats.get("serps", [])
 pagespeed = stats.get("pagespeed", [])
 tool_count = stats.get("tool_count", 0)
+cost_usd = stats.get("cost_usd", 0.0)
 
 st.title("📊 Dashboard SEO")
 st.caption("KPIs y metricas recopiladas durante la sesion del agente")
@@ -31,6 +41,7 @@ kpi_row([
     {"label": "SERPs Consultados", "value": len(serps), "icon": "📈"},
     {"label": "Tools Ejecutadas", "value": tool_count, "icon": "⚙️"},
     {"label": "PageSpeed Analisis", "value": len(pagespeed), "icon": "🚦"},
+    {"label": "Costo treg (USD)", "value": f"${cost_usd:.4f}", "icon": "💵"},
 ])
 
 st.divider()

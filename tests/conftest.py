@@ -52,11 +52,15 @@ def mock_wigolo() -> AsyncMock:
 
 
 @pytest.fixture
-def mock_openseo() -> AsyncMock:
-    """Mock del OpenSEOClient con todas las tools como AsyncMock."""
+def mock_treg() -> AsyncMock:
+    """Mock del TregClient con call/balance como AsyncMock."""
     client = AsyncMock()
-    client.research_keywords = AsyncMock()
-    client.get_domain_overview = AsyncMock()
-    client.get_serp_results = AsyncMock()
-    client.get_backlinks_overview = AsyncMock()
+    client.call = AsyncMock(
+        return_value={
+            "status": 200,
+            "cost_usd": 0.001,
+            "body": {"output": {"rows": [{"keyword": "seo", "volume": 100}]}},
+        }
+    )
+    client.balance = AsyncMock(return_value={"balance_usd": 1.0})
     return client
