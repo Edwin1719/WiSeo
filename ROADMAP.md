@@ -156,7 +156,26 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 
 ---
 
-### Fase 8 — Backlog técnico (baja prioridad)
+### Fase 8 — Refactorización profesional del código (prioridad alta, transversal)
+
+**Objetivo:** reducir deuda técnica, eliminar duplicación y código muerto, y dejar una base más corta, directa y mantenible **sin perder ninguna funcionalidad, tool, calidad de medición ni eficiencia**.
+
+| ID | Feature | Esfuerzo | Costo | Origen |
+|---|---|---|---|---|
+| 8.1 | Refactorización integral y limpieza de deuda técnica | 8-10h | $0 | Propio |
+
+**8.1 Alcance de la refactorización:**
+
+- **Inventario de código muerto y duplicado:** ejecutar `ruff`, `vulture`/detección de imports, funciones, constantes, ramas y tools no usadas; eliminar restos obsoletos de OpenSEO/DataForSEO y helpers repetidos.
+- **Consolidar utilidades:** unificar parseo/serialización de resultados, `_join_cell`/fechas/JSON, metadata de reportes, manejo de errores y formatos de tool results entre `orchestrator.py`, `local_tools.py`, `treg_tools.py`, `report_builder.py`, `components.py` y `streamlit_app.py`.
+- **Dividir módulos grandes:** separar responsabilidades (registro de tools, prompts, UI de chat, adaptadores de informe) en módulos cohesionados sin cambiar la interfaz pública ni las 27 tools.
+- **Estandarizar contratos:** mismo patrón de éxito/error/limitación para todas las tools; mantener intactos `platforms_failed`, presupuesto parcial, `robots_raw`, snippets y cuantificación económica.
+- **Criterios de aceptación:** `pytest` con 108 tests verdes; mismas 27 tools y mismos resultados funcionales; sin cambios en llamadas/costos a treg, DeepSeek, Wigolo o PageSpeed; reducción medible de líneas duplicadas/LOC; `ruff` sin errores nuevos; README/CHANGELOG actualizados.
+- **Restricción:** refactor estructural únicamente. No tocar la lógica de Wigolo, PageSpeed, `geo_*`, presupuestos ni comportamiento de las tools existentes.
+
+---
+
+### Fase 9 — Backlog técnico (baja prioridad)
 
 | ID | Archivo | Hallazgo | Esfuerzo |
 |---|---|---|---|
@@ -179,9 +198,10 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 | 5 | Producto y automatización | ~16-18h |
 | 6 | AEO | ~11-12h |
 | 7 | GEO avanzado | ~4h |
-| 8 | Backlog técnico | ~0.2h |
+| 8 | Refactorización profesional | ~8-10h |
+| 9 | Backlog técnico | ~0.2h |
 
-**Total:** ~72–75h de desarrollo pendiente · **Costo de herramientas:** núcleo $0; treg opcional pay-per-call (~$0.0002–0.02/llamada, tope $0.05/consulta).
+**Total:** ~80–85h de desarrollo pendiente · **Costo de herramientas:** núcleo $0; treg opcional pay-per-call (~$0.0002–0.02/llamada, tope $0.05/consulta).
 
 ---
 
@@ -197,7 +217,8 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 | **D** | 2.1 TF-IDF · 2.2 intención · 2.5 E-E-A-T | Análisis de contenido competitivo |
 | **E** | 5.1 persistencia sesiones/proyectos · 5.2 multi-dominio · 6.2 agent readiness | Producto persistente y comparativo |
 | **F** | 2.3 canibalización · 2.4 content brief · 6.4 benchmark AEO · 6.5 score combinado · 7.1 14 señales | Cobertura avanzada de contenido y GEO |
-| **G** | 5.3 plugin navegador · backlog técnico | Extensión y pulido final |
+| **G** | 5.3 plugin navegador · 9 backlog técnico | Extensión y pulido final |
+| **H (estabilización)** | 8.1 Refactorización profesional | Código más corto, sin duplicación, mismas capacidades y 108 tests verdes |
 
 ---
 

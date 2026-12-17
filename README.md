@@ -212,7 +212,8 @@ El detalle y esfuerzos están en [ROADMAP.md](ROADMAP.md), que contiene **solo t
 | 5 | Persistencia de conversaciones/proyectos, comparativa multi-dominio, plugin, dashboard GEO |
 | 6 | AEO: robots de crawlers IA, agent readiness, AEO content audit, benchmark, score combinado |
 | 7 | Auditoría de contenido GEO de 5 a 14 señales |
-| 8 | Backlog técnico menor |
+| 8 | Refactorización profesional del código: menos duplicación/LOC y deuda técnica sin perder funcionalidades |
+| 9 | Backlog técnico menor |
 
 ---
 
