@@ -5,7 +5,8 @@ Dashboard de KPIs SEO — alimentado por datos de las consultas del agente.
 from __future__ import annotations
 
 import streamlit as st
-from src.ui.components import kpi_row, keyword_table, serp_results_table
+
+from src.ui.components import keyword_table, kpi_row, serp_results_table
 
 st.set_page_config(
     page_title="Dashboard SEO",

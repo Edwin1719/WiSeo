@@ -15,7 +15,6 @@ import pytest
 
 from src.agent.orchestrator import SEOAgent, ToolExecutor, ToolResult
 
-
 # ============================================================
 # ToolExecutor — dispatch
 # ============================================================
@@ -420,10 +419,10 @@ class TestExtractSEOStats:
             mock_wigolo,
             mock_treg,
         )
-        from streamlit_app import _extract_seo_stats
-
         # Simular session_state minimo
         import streamlit as st
+
+        from streamlit_app import _extract_seo_stats
 
         st.session_state.agent = agent
         st.session_state.seo_stats = {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from src.mcp.clients import _parse_tool_result
@@ -72,9 +74,6 @@ class TestParseToolResult:
 # ============================================================
 # Helpers locales (evitan depender de conftest para tests simples)
 # ============================================================
-
-from unittest.mock import MagicMock
-
 
 def _make_mcp_result(text: str, *, is_error: bool = False) -> MagicMock:
     """Crea un CallToolResult simulado de MCP."""

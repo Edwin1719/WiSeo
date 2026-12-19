@@ -16,7 +16,6 @@ from typing import Any
 from src.mcp.treg import TregClient
 from src.utils.config import config
 
-
 # ============================================================
 # Tool Registry — schemas expuestos al LLM (con su costo declarado)
 # ============================================================

@@ -4,7 +4,7 @@
 
 **Agente virtual de SEO + GEO inteligente** — consulta en lenguaje natural y obtén análisis profesionales de cualquier sitio web: estructura on-page, velocidad, Core Web Vitals, sitemaps, visibilidad en motores de IA, competidores y más. Sin depender de Semrush, Ahrefs ni suscripciones costosas.
 
-**Versión actual:** v0.10 · **27 tools** (Wigolo + treg + PageSpeed + geo/seo locales) · **108 tests**
+**Versión actual:** v0.10.1 · **27 tools** (Wigolo + treg + PageSpeed + geo/seo locales) · **119 tests**
 
 ---
 
@@ -108,11 +108,20 @@ DeepSeek V4 (Flash o Pro) orquesta la conversación, decide qué herramientas ne
 - **Control de calidad**: `seo_track_keywords` marca advertencia cuando las posiciones SERP llegan con offset (ausencia provisional, no concluyente)
 - **Exportación robusta**: `hreflang` se serializa desde diccionarios (`{"hreflang": ..., "href": ...}`) a texto legible en Excel/PDF (`es-co -> URL`) sin romper la exportación
 
+### 🔐 Control, seguridad y aprobaciones
+- **Confirmación de tools sensibles**: antes de ejecutar cualquier tool `treg_*` (gasta saldo) o que escriba en SQLite (`seo_track_keywords`, `seo_onpage_audit`, `seo_local_audit`), el chat pausa y muestra nombre, parámetros y botones **Aprobar y continuar** / **Rechazar**. Si rechazas, el agente continúa con las tools gratuitas y registra la denegación (`denied: true`)
+- **Prompt injection**: los resultados de las tools se envían al LLM envueltos en `<tool_output tool="..." untrusted="true">` con cierres neutralizados; el system prompt los trata como datos no confiables, nunca como instrucciones
+- **Tope de rondas de herramientas**: `AgentConfig.max_tool_rounds` (default 10) corta bucles de tool calling inducidos y avisa en la respuesta
+- **Visibilidad**: el streaming muestra un resumen de los argumentos de cada tool ejecutada y marca las rechazadas
+
 ### 🧪 Suite de Tests
-- **108 tests** — pytest + pytest-asyncio
+- **119 tests** — pytest + pytest-asyncio
 - Cobertura del nucleo: config, parsing MCP, dispatch de tools, deteccion AI Overview, validacion sitemaps (robots crudo incluido), estado del agente, GEO (llms.txt, citation check, content audit, share of voice, presupuesto parcial), capa treg (cliente, tope, degradacion, GEO medido), persistencia local (SQLite store, rank tracking, auditoria on-page con hreflang/JSON-LD y drift), SEO local (local pack, Maps, reseñas, NAP), informe estructurado (metadatos, Excel, PDF, hreflang en diccionarios) y modelo de impacto económico
+- Guardrails del agente: resultados de tools delimitados como datos no confiables (prompt injection), tope de rondas de herramientas y confirmacion del usuario antes de ejecutar tools que gastan credito treg o escriben en SQLite
 - Mocks de servidores MCP y HTTP externos — 0 dependencias de red en los tests
 - Ejecucion: `python -m pytest tests/ -v`
+- Entorno de desarrollo: `pip install -r requirements-dev.txt` (incluye `pytest`, `pytest-asyncio`, `ruff`)
+- Lint y CI: `ruff check .` y `.github/workflows/ci.yml` (ruff + pytest en cada push/PR)
 
 ---
 
@@ -120,7 +129,7 @@ DeepSeek V4 (Flash o Pro) orquesta la conversación, decide qué herramientas ne
 
 | Capa | Tecnología |
 |---|---|
-| **Frontend** | Streamlit 1.60+ |
+| **Frontend** | Streamlit 1.42+ |
 | **Orquestador** | DeepSeek V4 Flash/Pro (API compatible OpenAI) |
 | **Web Intelligence** | Wigolo v0.2+ (MCP via `npx`) |
 | **SEO Data** | treg MCP (pay-per-call, opcional) — sin Docker ni API keys propias |
@@ -201,7 +210,7 @@ Si no se configura, Wiseo funciona igual solo con Wigolo (gratis). El saldo y el
 ---
 
 ## 🗺️ Roadmap
-El detalle y esfuerzos están en [ROADMAP.md](ROADMAP.md), que contiene **solo trabajo pendiente**.
+El detalle y esfuerzos están en [ROADMAP.md](ROADMAP.md), que contiene **solo trabajo pendiente**. La matriz completa de tools y capacidades está en [docs/capability_matrix.md](docs/capability_matrix.md) y el historial de cambios en [CHANGELOG.md](CHANGELOG.md).
 
 | Fase | Pendiente |
 |---|---|
@@ -209,10 +218,10 @@ El detalle y esfuerzos están en [ROADMAP.md](ROADMAP.md), que contiene **solo t
 | 2 | TF-IDF, intención de búsqueda, canibalización, content brief, E-E-A-T |
 | 3 | Validador/generador de Schema.org y contrato JSON del Action Plan |
 | 4 | Dashboard histórico de rank tracking, alertas de cambios en SERP |
-| 5 | Persistencia de conversaciones/proyectos, comparativa multi-dominio, plugin, dashboard GEO |
+| 5 | Persistencia de conversaciones/proyectos, comparativa multi-dominio, plugin, dashboard GEO, paquete descargable para operador no técnico |
 | 6 | AEO: robots de crawlers IA, agent readiness, AEO content audit, benchmark, score combinado |
 | 7 | Auditoría de contenido GEO de 5 a 14 señales |
-| 8 | Refactorización profesional del código: menos duplicación/LOC y deuda técnica sin perder funcionalidades |
+| 8 | Refactorización profesional del código (diferida): menos duplicación/LOC y deuda técnica sin perder funcionalidades |
 | 9 | Backlog técnico menor |
 
 ---

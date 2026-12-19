@@ -14,7 +14,6 @@ Mejoras sobre la implementacion anterior:
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 import time
@@ -158,7 +157,8 @@ class GeoAnalyzer:
                     "msg": "Sin enlaces Markdown. Agrega: - [Titulo](url).",
                 })
 
-            has = lambda kw: any(kw in s.lower() for s in sections)
+            def has(kw: str) -> bool:
+                return any(kw in s.lower() for s in sections)
             for label, kw in [
                 ("Docs", "doc"), ("Blog", "blog"), ("API", "api"), ("FAQ", "faq"),
                 ("Changelog", "changelog"), ("Examples", "exampl"),

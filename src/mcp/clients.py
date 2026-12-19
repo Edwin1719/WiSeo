@@ -15,9 +15,9 @@ import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from mcp import ClientSession, StdioServerParameters
 from src.utils.config import config
 
 logger = logging.getLogger(__name__)

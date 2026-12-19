@@ -16,10 +16,11 @@ import asyncio
 import json
 import logging
 import sys
+from collections.abc import AsyncIterator
+from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
-from datetime import datetime
 
 # Asegura que src/ esta en el path (necesario si corres desde la raiz del proyecto)
 sys.path.insert(0, str(Path(__file__).parent))
@@ -27,15 +28,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 from src.agent.orchestrator import SEOAgent
 from src.mcp.clients import WigoloClient, wigolo_session
 from src.mcp.treg import TregClient, treg_session
-from src.utils.config import config
 from src.ui.business_impact import build_impact_model
 from src.ui.components import (
     build_report_metadata,
-    tool_call_status,
     export_to_excel,
     export_to_pdf,
+    tool_call_status,
 )
 from src.ui.report_builder import append_cost_section, build_snippet_review
+from src.utils.config import config
 
 logging.basicConfig(level=logging.INFO)
 # Silencia logs ruidosos del SDK MCP durante limpieza
@@ -257,7 +258,7 @@ async def _close_mcp_sessions() -> None:
     """Cierra sesiones MCP previas si existen (evita leaks en re-runs)."""
     for ctx_key, sess_key in [("_wigolo_ctx", "_wigolo_sess"), ("_treg_ctx", "_treg_sess")]:
         ctx = st.session_state.pop(ctx_key, None)
-        sess = st.session_state.pop(sess_key, None)
+        st.session_state.pop(sess_key, None)
         if ctx is not None:
             try:
                 await ctx.__aexit__(None, None, None)
@@ -342,7 +343,7 @@ def _run_async_connect() -> None:
                 "El agente usara solo Wigolo."
             )
 
-    agent = SEOAgent(wigolo_client, treg_client)
+    agent = SEOAgent(wigolo_client, treg_client, confirm_sensitive=True)
     st.session_state.agent = agent
     st.session_state.agent_ready = True
 
@@ -569,13 +570,15 @@ def _render_sidebar() -> None:
             st.session_state.last_report = ""
             st.session_state.last_query = ""
             st.session_state.last_report_meta = {"tools_log": []}
+            st.session_state.pop("approval_log_start", None)
+            st.session_state.pop("current_prompt", None)
             st.rerun()
 
         # ── Información ──
         with st.expander("ℹ️  Acerca de"):
             st.markdown(f"""
             <div style='font-size:0.8rem;line-height:1.6'>
-                <b>Wiseo</b> — v0.10<br>
+                <b>Wiseo</b> — v0.10.1<br>
                 Agente virtual SEO con lenguaje natural.<br><br>
                 <b>Stack:</b>
                 <ul style='margin:0;padding-left:16px'>
@@ -596,6 +599,231 @@ def _render_sidebar() -> None:
 # Chat Interface
 # ============================================================
 
+def _summarize_tool_args(raw: str, max_len: int = 80) -> str:
+    """Resumen legible de los argumentos de una tool para el chat."""
+    if not raw:
+        return ""
+    try:
+        args = json.loads(raw)
+    except Exception:
+        text = str(raw)
+    else:
+        if isinstance(args, dict):
+            parts: list[str] = []
+            for value in args.values():
+                if isinstance(value, (list, tuple)):
+                    parts.append(", ".join(str(v) for v in value[:5]))
+                elif isinstance(value, dict):
+                    parts.append(
+                        ", ".join(f"{k}={v}" for k, v in list(value.items())[:3])
+                    )
+                else:
+                    parts.append(str(value))
+            text = " · ".join(p for p in parts if p)
+        else:
+            text = str(args)
+    return text if len(text) <= max_len else text[: max_len - 1] + "…"
+
+
+def _render_approval_panel(pending: list[dict]) -> bool | None:
+    """Muestra las tool calls pendientes y devuelve la decision del usuario."""
+    with st.chat_message("assistant"):
+        st.warning(
+            "El agente quiere ejecutar herramientas que gastan crédito treg o "
+            "escriben en tu base de datos local. Revisa los parámetros antes de continuar."
+        )
+        for call in pending:
+            badge = (
+                "⚠️ sensible (costo / escritura)"
+                if call["sensitive"]
+                else "✅ gratuita"
+            )
+            st.markdown(f"**{call['name']}** · {badge}")
+            st.code(call.get("arguments") or "{}", language="json")
+        col_approve, col_reject = st.columns(2)
+        approved = col_approve.button(
+            "✅ Aprobar y continuar",
+            key="approve_pending_tools",
+            use_container_width=True,
+            type="primary",
+        )
+        rejected = col_reject.button(
+            "❌ Rechazar",
+            key="reject_pending_tools",
+            use_container_width=True,
+        )
+    if approved:
+        return True
+    if rejected:
+        return False
+    return None
+
+
+def _render_turn_result(response: str, prompt: str, log_start: int) -> None:
+    """Persiste y renderiza la respuesta del agente (chat, informe, descargas)."""
+    tools_log = (
+        st.session_state.agent.tool_calls_log[log_start:]
+        if st.session_state.agent is not None
+        else []
+    )
+    business_context = {
+        "monthly_organic_sessions": st.session_state.get("biz_sessions", 0.0),
+        "conversion_rate_pct": st.session_state.get("biz_conversion", 0.0),
+        "avg_order_value": st.session_state.get("biz_aov", 0.0),
+    }
+    if response and not response.startswith("❌"):
+        response = append_cost_section(response, tools_log)
+
+    # ── Guardar ultimo informe para la pagina /informe ──
+    st.session_state.last_report = response
+    st.session_state.last_query = prompt
+    st.session_state.messages.append(
+        {"role": "assistant", "content": response}
+    )
+    st.session_state.last_report_meta = {
+        "tools_log": tools_log,
+        "business_context": business_context,
+    }
+
+    # ── Informe completo directamente en el chat ──
+    if response and not response.startswith("❌"):
+        st.markdown(response)
+
+        snippet_review = build_snippet_review(response, tools_log)
+        if snippet_review.get("snippets"):
+            counts = snippet_review["summary"]
+            needs_review = bool(
+                counts["invalid"]
+                or counts["review"]
+                or counts["with_placeholders"]
+            )
+            with st.expander(
+                "🧩 Revisión automática de snippets",
+                expanded=needs_review,
+            ):
+                st.caption(
+                    f"{counts['total']} snippets · {counts['invalid']} inválidos · "
+                    f"{counts['review']} con advertencias · "
+                    f"{counts['with_placeholders']} con placeholders"
+                )
+                for warning in snippet_review.get("warnings") or []:
+                    st.warning(warning)
+                st.dataframe(
+                    snippet_review["snippets"],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+        impact = build_impact_model(tools_log, business_context)
+        with st.expander(
+            "💰 Cuantificación económica (estimación)",
+            expanded=bool(impact.get("available")),
+        ):
+            if impact.get("available"):
+                st.metric(
+                    "Oportunidad mensual estimada",
+                    f"${impact['monthly_revenue_opportunity']:,.2f} USD",
+                )
+                st.metric(
+                    "Oportunidad anual estimada",
+                    f"${impact['annual_revenue_opportunity']:,.2f} USD",
+                )
+                st.caption(impact["assumptions"])
+                if impact.get("levers"):
+                    st.dataframe(
+                        impact["levers"],
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+            else:
+                st.caption(
+                    "Pendiente de datos del negocio en la barra lateral. Falta: "
+                    + ", ".join(impact.get("missing") or [])
+                )
+
+        meta = build_report_metadata(tools_log)
+        st.caption(
+            f"Costo treg de esta consulta: ${meta['costo_usd']:.6f} USD · "
+            f"{meta['total_tools']} herramientas ejecutadas"
+        )
+
+    # ── Botones de descarga ──
+    if response and not response.startswith("❌"):
+        col_xlsx, col_pdf = st.columns(2)
+        with col_xlsx:
+            xlsx = export_to_excel(
+                response,
+                prompt,
+                tools_log=tools_log,
+                business_context=business_context,
+            )
+            st.download_button(
+                "📥 Excel",
+                xlsx,
+                file_name=f"seo_{datetime.now():%Y%m%d_%H%M}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True,
+            )
+        with col_pdf:
+            pdf = export_to_pdf(
+                response,
+                prompt,
+                tools_log=tools_log,
+                business_context=business_context,
+            )
+            st.download_button(
+                "📕 PDF",
+                pdf,
+                file_name=f"seo_{datetime.now():%Y%m%d_%H%M}.pdf",
+                mime="application/pdf",
+                use_container_width=True,
+            )
+
+
+def _run_agent_turn(prompt: str) -> None:
+    """Ejecuta un turno completo del agente y renderiza el resultado."""
+    agent = st.session_state.agent
+    log_start = len(agent.tool_calls_log) if agent else 0
+    st.session_state.current_prompt = prompt
+
+    with st.chat_message("assistant"):
+        try:
+            response = _get_loop().run_until_complete(
+                _stream_agent_response(prompt)
+            )
+        except Exception as exc:
+            response = f"❌ Error: {exc}"
+            logger.exception("Agent error")
+
+        if agent is not None and agent.pending_approval:
+            st.session_state.approval_log_start = log_start
+            st.rerun()
+
+        _render_turn_result(response, prompt, log_start)
+
+
+def _resolve_pending_turn(approved: bool) -> None:
+    """Aplica la decision del usuario y reanuda el turno pausado."""
+    agent = st.session_state.agent
+    prompt = st.session_state.get("current_prompt", "")
+    log_start = st.session_state.pop("approval_log_start", 0)
+
+    with st.chat_message("assistant"):
+        try:
+            response = _get_loop().run_until_complete(
+                _stream_agent_resume(approved)
+            )
+        except Exception as exc:
+            response = f"❌ Error: {exc}"
+            logger.exception("Agent error")
+
+        if agent is not None and agent.pending_approval:
+            st.session_state.approval_log_start = log_start
+            st.rerun()
+
+        _render_turn_result(response, prompt, log_start)
+
+
 def _render_chat() -> None:
     """Renderiza el historial del chat y maneja nueva entrada del usuario."""
 
@@ -607,6 +835,15 @@ def _render_chat() -> None:
     # Panel de capacidades (visible hasta el primer mensaje)
     if not st.session_state.messages:
         _render_capability_panel()
+
+    # Si hay tools sensibles esperando confirmacion, mostrar el panel y salir
+    agent = st.session_state.get("agent")
+    pending_approval = agent.pending_approval if agent is not None else None
+    if pending_approval:
+        decision = _render_approval_panel(pending_approval)
+        if decision is not None:
+            _resolve_pending_turn(decision)
+        return
 
     # Input del usuario
     prompt = st.chat_input(
@@ -627,141 +864,11 @@ def _render_chat() -> None:
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    agent = st.session_state.agent
-    log_start = len(agent.tool_calls_log) if agent else 0
-
-    # Llamar al agente con streaming (usa el event loop persistente)
-    with st.chat_message("assistant"):
-        try:
-            loop = _get_loop()
-            response = loop.run_until_complete(
-                _stream_agent_response(prompt)
-            )
-        except Exception as exc:
-            response = f"❌ Error: {exc}"
-            logger.exception("Agent error")
-
-        tools_log = (
-            st.session_state.agent.tool_calls_log[log_start:]
-            if st.session_state.agent is not None
-            else []
-        )
-        business_context = {
-            "monthly_organic_sessions": st.session_state.get("biz_sessions", 0.0),
-            "conversion_rate_pct": st.session_state.get("biz_conversion", 0.0),
-            "avg_order_value": st.session_state.get("biz_aov", 0.0),
-        }
-        if response and not response.startswith("❌"):
-            response = append_cost_section(response, tools_log)
-
-        # ── Guardar ultimo informe para la pagina /informe ──
-        st.session_state.last_report = response
-        st.session_state.last_query = prompt
-        st.session_state.messages.append(
-            {"role": "assistant", "content": response}
-        )
-        st.session_state.last_report_meta = {
-            "tools_log": tools_log,
-            "business_context": business_context,
-        }
-
-        # ── Informe completo directamente en el chat ──
-        if response and not response.startswith("❌"):
-            st.markdown(response)
-
-            snippet_review = build_snippet_review(response, tools_log)
-            if snippet_review.get("snippets"):
-                counts = snippet_review["summary"]
-                needs_review = bool(
-                    counts["invalid"]
-                    or counts["review"]
-                    or counts["with_placeholders"]
-                )
-                with st.expander(
-                    "🧩 Revisión automática de snippets",
-                    expanded=needs_review,
-                ):
-                    st.caption(
-                        f"{counts['total']} snippets · {counts['invalid']} inválidos · "
-                        f"{counts['review']} con advertencias · "
-                        f"{counts['with_placeholders']} con placeholders"
-                    )
-                    for warning in snippet_review.get("warnings") or []:
-                        st.warning(warning)
-                    st.dataframe(
-                        snippet_review["snippets"],
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-
-            impact = build_impact_model(tools_log, business_context)
-            with st.expander(
-                "💰 Cuantificación económica (estimación)",
-                expanded=bool(impact.get("available")),
-            ):
-                if impact.get("available"):
-                    st.metric(
-                        "Oportunidad mensual estimada",
-                        f"${impact['monthly_revenue_opportunity']:,.2f} USD",
-                    )
-                    st.metric(
-                        "Oportunidad anual estimada",
-                        f"${impact['annual_revenue_opportunity']:,.2f} USD",
-                    )
-                    st.caption(impact["assumptions"])
-                    if impact.get("levers"):
-                        st.dataframe(
-                            impact["levers"],
-                            use_container_width=True,
-                            hide_index=True,
-                        )
-                else:
-                    st.caption(
-                        "Pendiente de datos del negocio en la barra lateral. Falta: "
-                        + ", ".join(impact.get("missing") or [])
-                    )
-
-            meta = build_report_metadata(tools_log)
-            st.caption(
-                f"Costo treg de esta consulta: ${meta['costo_usd']:.6f} USD · "
-                f"{meta['total_tools']} herramientas ejecutadas"
-            )
-
-        # ── Botones de descarga ──
-        if response and not response.startswith("❌"):
-            col_xlsx, col_pdf = st.columns(2)
-            with col_xlsx:
-                xlsx = export_to_excel(
-                    response,
-                    prompt,
-                    tools_log=tools_log,
-                    business_context=business_context,
-                )
-                st.download_button(
-                    "📥 Excel",
-                    xlsx,
-                    file_name=f"seo_{datetime.now():%Y%m%d_%H%M}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    use_container_width=True,
-                )
-            with col_pdf:
-                pdf = export_to_pdf(
-                    response,
-                    prompt,
-                    tools_log=tools_log,
-                    business_context=business_context,
-                )
-                st.download_button(
-                    "📕 PDF",
-                    pdf,
-                    file_name=f"seo_{datetime.now():%Y%m%d_%H%M}.pdf",
-                    mime="application/pdf",
-                    use_container_width=True,
-                )
+    _run_agent_turn(prompt)
 
 
-async def _stream_agent_response(prompt: str) -> str:
-    """Ejecuta el agente mostrando tools en tiempo real y texto en streaming."""
+async def _consume_agent_stream(stream: AsyncIterator[str]) -> str:
+    """Muestra tools y texto en streaming mientras el agente trabaja."""
     agent: SEOAgent = st.session_state.agent
     seen = len(agent.tool_calls_log)
 
@@ -770,23 +877,46 @@ async def _stream_agent_response(prompt: str) -> str:
         placeholder = st.empty()
         full_response = ""
 
-        async for chunk in agent.run_streaming(prompt):
-            # Mostrar nuevas tool calls ejecutadas
+        async for chunk in stream:
+            # Mostrar nuevas tool calls ejecutadas con sus argumentos
             new_tools = agent.tool_calls_log[seen:]
             if new_tools:
                 with tool_area.container():
                     for tc in new_tools:
-                        tool_call_status(tc["name"], "...", "done")
+                        tool_call_status(
+                            tc["name"],
+                            _summarize_tool_args(tc.get("arguments", "")),
+                            "error" if tc.get("denied") else "done",
+                        )
                 seen += len(new_tools)
 
             full_response += chunk
             placeholder.markdown(full_response[-1500:] + "▌")
 
+        paused = agent.pending_approval is not None
         status.update(
-            label="✅ Análisis completo", state="complete", expanded=False
+            label=(
+                "⏸️ Esperando confirmación del usuario"
+                if paused
+                else "✅ Análisis completo"
+            ),
+            state="complete",
+            expanded=False,
         )
         placeholder.empty()
         return full_response
+
+
+async def _stream_agent_response(prompt: str) -> str:
+    """Ejecuta el agente mostrando tools en tiempo real y texto en streaming."""
+    agent: SEOAgent = st.session_state.agent
+    return await _consume_agent_stream(agent.run_streaming(prompt))
+
+
+async def _stream_agent_resume(approved: bool) -> str:
+    """Reanuda el agente tras la decision del usuario sobre tools sensibles."""
+    agent: SEOAgent = st.session_state.agent
+    return await _consume_agent_stream(agent.resolve_pending(approved))
 
 
 # ============================================================

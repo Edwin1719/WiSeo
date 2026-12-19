@@ -1,9 +1,9 @@
 # 🗺️ ROADMAP — Wiseo (SEO Agent)
 
-> **Versión actual:** v0.10 · **Alcance de este documento:** solo trabajo pendiente
+> **Versión actual:** v0.10.1 · **Alcance de este documento:** solo trabajo pendiente
 > **Stack:** Streamlit + DeepSeek V4 Flash + Wigolo + treg (MCP, pay-per-call) + Google PageSpeed Insights + SQLite
-> **Tests:** 108 casos en `tests/` (0 dependencias de red)
-> **Última revisión:** 2026-12-17
+> **Tests:** 119 casos en `tests/` (0 dependencias de red)
+> **Última revisión:** 2026-12-19
 
 Las capacidades ya implementadas (v0.5–v0.10) están documentadas en `README.md` y `CHANGELOG.md` y **no se repiten aquí**: datos SEO medidos con treg, GEO medido (5 motores de IA) con presupuesto parcial y exclusión de motores fallidos, rank tracking/drift y auditoría on-page con SQLite, SEO local (local pack, Maps, reseñas, NAP), informe MVP vendible (resumen ejecutivo, benchmark competitivo, plan P0/P1/P2, snippets validados, costo treg y cuantificación económica) e informe Excel/PDF con metodología, fuentes y costo.
 
@@ -14,6 +14,7 @@ Las capacidades ya implementadas (v0.5–v0.10) están documentadas en `README.m
 - Base gratuita intacta: Wigolo (`search`, `fetch`, `extract`, `crawl`, `research`, `find_similar`), `geo_*`, `seo_ai_overview`, `seo_validate_sitemaps` (guarda `robots_raw` además del resumen), `pagespeed_analyze`.
 - Entregable implementado: `report_builder.py` (resumen ejecutivo, benchmark, plan de acción, costo, hojas `Snippets`/`Costos`/`SERP`), `snippet_guard.py` (validación JSON-LD/robots/XML y placeholders) y `business_impact.py` (cuantificación económica conservadora con tope de uplift 25%).
 - Exportación: `export_to_excel` / `export_to_pdf` con hojas/secciones de metodología, fuentes, costo, resumen ejecutivo, cuantificación económica y revisión de snippets; `build_report_metadata`.
+- Guardrails y calidad (v0.10.1): confirmación del usuario para tools sensibles (`treg_*`, `seo_track_keywords`, `seo_onpage_audit`, `seo_local_audit`), tope de rondas de tools (`max_tool_rounds=10`), resultados de tools delimitados como datos no confiables, CI con `ruff` + `pytest` y 119 tests.
 
 ---
 
@@ -111,6 +112,7 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 | 5.2 | Comparativa multi-dominio | 4h | ~$0.03/dominio | Propio |
 | 5.3 | Plugin de navegador | 6-8h | $0 | Propio |
 | 5.4 | Dashboard GEO | 3h | $0 | Propio |
+| 5.5 | Paquete descargable para operador no técnico | 8-12h | $0 | Propio |
 
 **5.1 Persistencia de sesiones** — SQLite ya persiste snapshots de ranking y auditorías; falta historial de conversaciones, keywords investigadas, caché por dominio y configuración de proyectos entre sesiones.
 
@@ -119,6 +121,8 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 **5.3 Plugin de navegador** — extensión que envía la URL actual al agente y muestra un resumen; requiere API ligera (FastAPI) sobre el backend de Streamlit.
 
 **5.4 Dashboard GEO** — pestaña con citas medidas por plataforma (`treg_ai_citations`), Share of Voice (`treg_share_of_voice`), score GEO estimado (`geo_content_audit`) y evolución temporal (guardar snapshots GEO en SQLite; hoy hay herramientas pero no histórico ni dashboard).
+
+**5.5 Paquete descargable para operador no técnico** — objetivo comercial: vender Wiseo como aplicación instalable para personas con poca base técnica después de validarlo como servicio de asesoría. Alcance: instalador/lanzador Windows (PyInstaller/Inno Setup), comando `doctor`, asistente de primera ejecución para API keys (DeepSeek, PageSpeed, treg opcional), playbooks guiados por botones (auditoría completa, seguimiento mensual, auditoría local), pin de versión de Wigolo (`npx wigolo@x.y.z` en vez de `-y wigolo`), exclusión de `.env` y `data/` en el paquete, licencia comercial/EULA (el repo está en MIT y permitiría redistribución) y guía del operador. Depende de 5.1 para persistencia por proyecto si se vende como herramienta multi-cliente.
 
 ---
 
@@ -156,9 +160,11 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 
 ---
 
-### Fase 8 — Refactorización profesional del código (prioridad alta, transversal)
+### Fase 8 — Refactorización profesional del código (prioridad media, diferida)
 
-**Objetivo:** reducir deuda técnica, eliminar duplicación y código muerto, y dejar una base más corta, directa y mantenible **sin perder ninguna funcionalidad, tool, calidad de medición ni eficiencia**.
+**Objetivo:** reducir deuda técnica, eliminar duplicación y código muerto, y dejar una base más corta, directa y mantenible **sin perder ninguna funcionalidad, tool, calidad de medición ni eficiencia**. Prioridad de **compactar en los módulos existentes**, no de fragmentar en archivos pequeños.
+
+**Decisión (2026-12-19):** diferida. El código funciona (119 tests verdes) y la duplicación literal es baja (2 helpers repetidos, en tests); los tests mockean LLM/MCP/HTTP, así que un refactor masivo hoy tiene riesgo alto y beneficio principalmente estético. Se ejecutará por partes cuando un feature toque esas zonas o se añadan varias tools (regla boy-scout), empezando por el registro único de tools si se agregan tools nuevas.
 
 | ID | Feature | Esfuerzo | Costo | Origen |
 |---|---|---|---|---|
@@ -168,9 +174,9 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 
 - **Inventario de código muerto y duplicado:** ejecutar `ruff`, `vulture`/detección de imports, funciones, constantes, ramas y tools no usadas; eliminar restos obsoletos de OpenSEO/DataForSEO y helpers repetidos.
 - **Consolidar utilidades:** unificar parseo/serialización de resultados, `_join_cell`/fechas/JSON, metadata de reportes, manejo de errores y formatos de tool results entre `orchestrator.py`, `local_tools.py`, `treg_tools.py`, `report_builder.py`, `components.py` y `streamlit_app.py`.
-- **Dividir módulos grandes:** separar responsabilidades (registro de tools, prompts, UI de chat, adaptadores de informe) en módulos cohesionados sin cambiar la interfaz pública ni las 27 tools.
+- **Compactar sin fragmentar:** reducir duplicación estructural (builder de schemas, registro único de tool = schema + handler + `SENSITIVE_TOOLS` + label, helpers puros compartidos como `_norm`/`_parse_args`/`_to_float`, `collect_evidence(tools_log)` compartido entre métricas/benchmark/impacto) manteniendo los módulos actuales; crear módulos nuevos solo si hay una responsabilidad claramente separada. Las funciones largas (`export_to_pdf`, `build_report_sheets`) se descomponen con helpers locales en el mismo archivo.
 - **Estandarizar contratos:** mismo patrón de éxito/error/limitación para todas las tools; mantener intactos `platforms_failed`, presupuesto parcial, `robots_raw`, snippets y cuantificación económica.
-- **Criterios de aceptación:** `pytest` con 108 tests verdes; mismas 27 tools y mismos resultados funcionales; sin cambios en llamadas/costos a treg, DeepSeek, Wigolo o PageSpeed; reducción medible de líneas duplicadas/LOC; `ruff` sin errores nuevos; README/CHANGELOG actualizados.
+- **Criterios de aceptación:** `pytest` con los 119 tests vigentes verdes; mismas 27 tools y mismos resultados funcionales; sin cambios en llamadas/costos a treg, DeepSeek, Wigolo o PageSpeed; reducción medible de líneas duplicadas/LOC; `ruff` sin errores nuevos; README/CHANGELOG actualizados. Si se tocan schemas de tools, snapshot previo de `ALL_TOOLS` (JSON exacto) y comparación después.
 - **Restricción:** refactor estructural únicamente. No tocar la lógica de Wigolo, PageSpeed, `geo_*`, presupuestos ni comportamiento de las tools existentes.
 
 ---
@@ -184,6 +190,7 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 | L3 | `orchestrator.py` | `ToolResult.role` nunca se lee | ~1 min |
 | L4 | `orchestrator.py` | `str(search_result).lower()` frágil en `_check_ai_overview` | ~3 min |
 | L5 | `orchestrator.py` | Key `"title"` devuelve URL en `pagespeed_analyze` | ~1 min |
+| M5 | `src/utils/store.py` | Sin retención: `rank_snapshots` y `audit_snapshots` crecen indefinidamente; añadir `Store.prune()` y política (p. ej. 180/365 días) | ~1h |
 
 ---
 
@@ -195,13 +202,13 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 | 2 | Contenido e intención | ~19.5h |
 | 3 | Schema y contrato de salida | ~4.5h |
 | 4 | Monitoreo (pendientes) | ~8h |
-| 5 | Producto y automatización | ~16-18h |
+| 5 | Producto y automatización | ~24-30h |
 | 6 | AEO | ~11-12h |
 | 7 | GEO avanzado | ~4h |
 | 8 | Refactorización profesional | ~8-10h |
 | 9 | Backlog técnico | ~0.2h |
 
-**Total:** ~80–85h de desarrollo pendiente · **Costo de herramientas:** núcleo $0; treg opcional pay-per-call (~$0.0002–0.02/llamada, tope $0.05/consulta).
+**Total:** ~88–97h de desarrollo pendiente · **Costo de herramientas:** núcleo $0; treg opcional pay-per-call (~$0.0002–0.02/llamada, tope $0.05/consulta).
 
 ---
 
@@ -218,7 +225,8 @@ Plataforma unificada de análisis **SEO + GEO + AEO** desde lenguaje natural, co
 | **E** | 5.1 persistencia sesiones/proyectos · 5.2 multi-dominio · 6.2 agent readiness | Producto persistente y comparativo |
 | **F** | 2.3 canibalización · 2.4 content brief · 6.4 benchmark AEO · 6.5 score combinado · 7.1 14 señales | Cobertura avanzada de contenido y GEO |
 | **G** | 5.3 plugin navegador · 9 backlog técnico | Extensión y pulido final |
-| **H (estabilización)** | 8.1 Refactorización profesional | Código más corto, sin duplicación, mismas capacidades y 108 tests verdes |
+| **H (estabilización)** | 8.1 Refactorización profesional | Código más corto, sin duplicación, mismas capacidades y 119 tests verdes (diferida hasta necesidad real) |
+| **I (comercialización)** | 5.5 Paquete descargable para operador no técnico | Edición instalable y licenciable para vender a mercado |
 
 ---
 

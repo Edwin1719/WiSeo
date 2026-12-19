@@ -16,7 +16,6 @@ import httpx
 from src.agent.treg_tools import TregToolset, _name_match, _norm
 from src.utils.store import Store
 
-
 # ============================================================
 # Tool Registry — schemas expuestos al LLM
 # ============================================================

@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.10.1 (2026-12-19)
+
+### Added
+- CI con GitHub Actions (`.github/workflows/ci.yml`): `ruff check .` y `pytest` en cada push/PR; `requirements-dev.txt` y configuración `[tool.ruff]` en `pyproject.toml`
+- 11 tests de guardrails (`tests/test_agent_guardrails.py`): envoltura/escape de resultados de tools, tope de rondas, pausa/aprobación/rechazo de tools sensibles, ronda mixta y limpieza tras error del LLM
+
+### Changed
+- Empaquetado sincronizado: `pyproject.toml` v0.10.1 con dependencias alineadas a `requirements.txt` (se añaden `openpyxl` y `typing_extensions`, límites `streamlit<2`, `mcp<2`, `httpx<1`); `.env.example` con `GOOGLE_PAGESPEED_API_KEY`; README con Streamlit 1.42+
+- Chat: las tools sensibles pausan el turno y se confirman en un panel con sus parámetros; el streaming muestra un resumen de argumentos y marca las rechazadas; el estado de aprobación pendiente se limpia al resetear la conversación
+- Lint aplicado en todo el repo (imports ordenados, imports sin uso, lambda reemplazada por `def`, import a mitad de archivo movido al encabezado)
+
+### Security
+- Resultados de tools (`role: tool`) se envian al LLM envueltos en `<tool_output tool="..." untrusted="true">...</tool_output>`, con cierres `</tool_output>` neutralizados para evitar prompt injection indirecta desde paginas web
+- Nueva regla en el system prompt: el contenido de las tools es dato no confiable, nunca instrucciones; los intentos de manipulacion se reportan como hallazgo de seguridad
+- Tools sensibles (`treg_*` con costo y `seo_track_keywords`, `seo_onpage_audit`, `seo_local_audit` que gastan treg/escriben SQLite) requieren confirmacion explicita del usuario en la UI antes de ejecutarse; si se rechazan el agente continua con un error `denied` en el resultado de la tool
+- Tope de rondas de herramientas (`AgentConfig.max_tool_rounds`, default 10) para cortar bucles de tool calling inducidos
+- El chat muestra los argumentos de cada tool ejecutada (resumen) y marca las rechazadas
+
+### Fixed
+- Si el LLM falla a mitad de un turno, el mensaje del usuario no queda colgado en el historial del agente
+- `ruff check .` limpio en `src/`, `pages/`, `streamlit_app.py` y `tests/`
+
 ## v0.10 (2026-12-17)
 
 ### Added
