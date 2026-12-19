@@ -6,6 +6,8 @@
 
 **Versión actual:** v0.10.1 · **27 tools** (Wigolo + treg + PageSpeed + geo/seo locales) · **119 tests**
 
+![](https://github.com/Edwin1719/WiSeo/blob/main/docs/Wiseo.jpeg)
+
 ---
 
 ## 🧠 El problema que resuelve
